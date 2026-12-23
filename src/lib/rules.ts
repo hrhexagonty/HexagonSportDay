@@ -214,6 +214,13 @@ export function reservesOf(teamReserves: EventReserve[], eventId: string): Event
   return teamReserves.filter((r) => r.event_id === eventId).sort((a, b) => a.sort_order - b.sort_order);
 }
 
+/** 把某人排到第 position 位（1 起算；null 或超過人數 = 最後）；已在名單中 = 移到該位置，中間不留空位 */
+export function insertAt(ids: string[], id: string, position: number | null): string[] {
+  const rest = ids.filter((x) => x !== id);
+  const at = Math.min(Math.max(position ?? rest.length + 1, 1), rest.length + 1) - 1;
+  return [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
 /**
  * 把隊員排到候補第 position 位（1 起算；null 或超過人數 = 最後），回傳該隊更新後的候補名單
  * 已在名單中 = 調整順序；中間不留空位
@@ -224,11 +231,11 @@ export function insertReserve(
   memberId: string,
   position: number | null,
 ): EventReserve[] {
-  const ids = reservesOf(teamReserves, eventId)
-    .map((r) => r.member_id)
-    .filter((id) => id !== memberId);
-  const at = Math.min(Math.max(position ?? ids.length + 1, 1), ids.length + 1) - 1;
-  ids.splice(at, 0, memberId);
+  const ids = insertAt(
+    reservesOf(teamReserves, eventId).map((r) => r.member_id),
+    memberId,
+    position,
+  );
   return [
     ...teamReserves.filter((r) => r.event_id !== eventId),
     ...ids.map((member_id, i) => ({ event_id: eventId, member_id, sort_order: i + 1 })),
@@ -308,9 +315,35 @@ export function checkAddSquadMember(args: {
   if (closed) return closed;
   if (squad.submitted_at) return '已送出的隊伍不可調整，請先取消送出';
   if (squad.member_ids.includes(member.id)) return `${member.name} 已在這一隊`;
-  if (eventSquads.some((s) => s.id !== squad.id && s.member_ids.includes(member.id))) {
-    return `${member.name} 已加入其他「${event.name}」隊伍（每人只能參加一隊）`;
-  }
+  if (inOtherSquad(eventSquads, squad.id, member.id)) return `${member.name} 已加入其他「${event.name}」隊伍（每人只能參加一隊）`;
   if (squad.member_ids.length >= event.max_per_team) return `「${event.name}」每隊最多 ${event.max_per_team} 人`;
+  return null;
+}
+
+/** 是否已在其他隊（正式或候補） */
+const inOtherSquad = (eventSquads: OrgSquad[], squadId: string, memberId: string) =>
+  eventSquads.some((s) => s.id !== squadId && (s.member_ids.includes(memberId) || s.reserve_ids.includes(memberId)));
+
+/**
+ * 排入健力候補（或調整順序）前的檢查，與 place_squad_reserve() 同規則
+ * 候補不影響成隊，已送出的隊伍仍可調整候補；但不能把已送出的正式選手改為候補
+ */
+export function checkPlaceSquadReserve(args: {
+  settings: Settings;
+  event: SportEvent;
+  squad: OrgSquad;
+  member: { id: string; name: string };
+  /** 同一項目的所有隊伍（含本隊） */
+  eventSquads: OrgSquad[];
+  isAdmin: boolean;
+}): string | null {
+  const { settings, event, squad, member, eventSquads, isAdmin } = args;
+  const closed = checkWritable(settings, isAdmin);
+  if (closed) return closed;
+  if (inOtherSquad(eventSquads, squad.id, member.id)) return `${member.name} 已加入其他「${event.name}」隊伍（每人只能參加一隊）`;
+  if (squad.submitted_at && !isAdmin && squad.member_ids.includes(member.id)) return '已送出的隊伍不可調整正式選手，請先取消送出';
+  if (squad.reserve_ids.includes(member.id)) return null;
+  if (event.max_reserve === 0) return `「${event.name}」不開放候補`;
+  if (squad.reserve_ids.length >= event.max_reserve) return `「${event.name}」候補最多 ${event.max_reserve} 人`;
   return null;
 }

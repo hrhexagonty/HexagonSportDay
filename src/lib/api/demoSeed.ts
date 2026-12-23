@@ -44,7 +44,7 @@ export interface DemoContact {
 }
 
 export interface DemoDb {
-  version: 12;
+  version: 13;
   settings: Settings;
   organizations: Organization[];
   teams: Team[];
@@ -75,7 +75,7 @@ export const DEMO_EVENTS: SportEvent[] = [
   { id: 'fun2', name: '四關障礙接力', category: 'fun', description: '隊員分棒接力，依序完成四個障礙關卡。', min_per_team: 10, max_per_team: 10, min_female: 0, max_reserve: 15, sort_order: 2, rules: '', video_url: '' },
   { id: 'fun3', name: '嗨ROX競賽', category: 'fun', description: '結合跑步與多項體能關卡的團隊挑戰。', min_per_team: 10, max_per_team: 10, min_female: 0, max_reserve: 15, sort_order: 3, rules: '', video_url: '' },
   { id: 'fun4', name: '毛毛蟲大隊接力', category: 'fun', description: '隊員組成毛毛蟲隊形同步前進，完成大隊接力。', min_per_team: 10, max_per_team: 10, min_female: 0, max_reserve: 10, sort_order: 4, rules: '', video_url: '' },
-  { id: 'powerlifting', name: '健力比賽', category: 'powerlifting', description: '深蹲、臥推、硬舉三項，每隊 10 人參賽。', min_per_team: 10, max_per_team: 10, min_female: 4, max_reserve: 0, sort_order: 5, rules: '', video_url: '' },
+  { id: 'powerlifting', name: '健力比賽', category: 'powerlifting', description: '深蹲、臥推、硬舉三項，每隊 10 人參賽。', min_per_team: 10, max_per_team: 10, min_female: 4, max_reserve: 5, sort_order: 5, rules: '', video_url: '' },
 ];
 
 /** 展示用的範例競賽規則（正式環境由管理員於後台填寫） */
@@ -272,7 +272,7 @@ export function createSeed(): DemoDb {
     .slice(0, 3)
     .map((m, i) => ({ event_id: 'fun1', member_id: m.id, sort_order: i + 1 }));
 
-  // 範例：六角科技已建立一支健力隊伍草稿（跨分隊選人）
+  // 範例：六角科技已建立一支健力隊伍草稿（跨分隊選人），並排了 2 位候補
   const techMembers = members.filter((m) => m.org_id === 'org-1');
   const squads: OrgSquad[] = [
     {
@@ -285,11 +285,12 @@ export function createSeed(): DemoDb {
         ...techMembers.filter((m) => m.gender === 'F').slice(0, 2),
         ...techMembers.filter((m) => m.gender === 'M').slice(-4),
       ].map((m) => m.id),
+      reserve_ids: techMembers.filter((m) => m.gender === 'M').slice(-6, -4).map((m) => m.id),
     },
   ];
 
   return {
-    version: 12,
+    version: 13,
     settings: {
       event_title: 'Hexagon 運動會',
       event_date: '2027-03-27',

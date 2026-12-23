@@ -33,7 +33,7 @@ function translateError(error: PostgrestError): string {
     if (text.includes('teams_name')) return '隊名已被使用，請換一個';
     if (text.includes('organizations_name')) return '公司名稱已存在';
     if (text.includes('invite_code')) return '邀請碼已被使用，請換一組';
-    if (text.includes('org_squad_members')) return '此同仁已加入其他隊伍（每人只能參加一隊）';
+    if (text.includes('org_squad_members') || text.includes('org_squad_reserves')) return '此同仁已加入其他隊伍（每人只能參加一隊）';
     return '資料重複';
   }
   if (error.code === '23514' && text.includes('national_id')) return '身分證字號格式或檢查碼錯誤';
@@ -90,13 +90,18 @@ const toMember = ({ member_private, ...m }: MemberRow): Member => ({
 type VendorTeamRow = Team & { created_at: string };
 const fromVendorTeam = ({ created_at: _, ...t }: VendorTeamRow): Team => ({ ...t, org_ids: t.org_ids ?? [] });
 
-type SquadRow = Omit<OrgSquad, 'member_ids'> & { org_squad_members: { member_id: string; created_at: string }[] | null };
-const SQUAD_SELECT = 'id, org_id, event_id, submitted_at, created_at, org_squad_members(member_id, created_at)';
-const toSquad = ({ org_squad_members, ...s }: SquadRow): OrgSquad => ({
+type SquadRow = Omit<OrgSquad, 'member_ids' | 'reserve_ids'> & {
+  org_squad_members: { member_id: string; created_at: string }[] | null;
+  org_squad_reserves: { member_id: string; sort_order: number }[] | null;
+};
+const SQUAD_SELECT =
+  'id, org_id, event_id, submitted_at, created_at, org_squad_members(member_id, created_at), org_squad_reserves(member_id, sort_order)';
+const toSquad = ({ org_squad_members, org_squad_reserves, ...s }: SquadRow): OrgSquad => ({
   ...s,
   member_ids: [...(org_squad_members ?? [])]
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
     .map((x) => x.member_id),
+  reserve_ids: [...(org_squad_reserves ?? [])].sort((a, b) => a.sort_order - b.sort_order).map((x) => x.member_id),
 });
 
 export function createSupabaseApi(url: string, key: string): DataApi {
@@ -456,6 +461,14 @@ export function createSupabaseApi(url: string, key: string): DataApi {
 
     async removeSquadMember(squadId, memberId) {
       await run(sb.from('org_squad_members').delete().eq('squad_id', squadId).eq('member_id', memberId));
+    },
+
+    async placeSquadReserve(squadId, memberId, position) {
+      await run(sb.rpc('place_squad_reserve', { p_squad_id: squadId, p_member_id: memberId, p_position: position }));
+    },
+
+    async removeSquadReserve(squadId, memberId) {
+      await run(sb.from('org_squad_reserves').delete().eq('squad_id', squadId).eq('member_id', memberId));
     },
 
     async setSquadSubmitted(id, submitted) {

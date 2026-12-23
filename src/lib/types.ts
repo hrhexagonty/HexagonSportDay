@@ -152,8 +152,10 @@ export interface OrgSquad {
   event_id: string;
   submitted_at: string | null;
   created_at: string;
-  /** 依加入順序 */
+  /** 正式隊員，依加入順序 */
   member_ids: string[];
+  /** 候補，依順位（索引 0 = 候補 1） */
+  reserve_ids: string[];
 }
 
 /**

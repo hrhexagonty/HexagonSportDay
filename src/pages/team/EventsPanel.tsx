@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { CheckRow, Figure, GenderLegend, GhostFigure } from '../../components/Figure';
+import { ReservePanel } from '../../components/ReservePanel';
 import { useToast } from '../../components/Toast';
 import { EmptyState, IssueList } from '../../components/ui';
 import { api } from '../../lib/api';
@@ -362,107 +363,30 @@ export default function EventsPanel({ data }: { data: TeamPageData }) {
   /** 項目框下方的候補人員名單：收合時不接受拖放，展開後依順序顯示名額 */
   function renderReserve(s: EventStatus) {
     const ev = s.event;
-    const list = reservesOf(reserves, ev.id);
-    if (ev.max_reserve === 0 && list.length === 0) return null;
-    const open = openReserves.has(ev.id);
-    const zone = `${ev.id}:reserve`;
     const memberId = drag?.memberId ?? (editable ? selected : null);
-    const reason = open && memberId ? reserveBlock(s, memberId) : null;
-    const clickable = open && !drag && !!selected && editable;
-    const ghosts = ev.max_reserve <= MAX_GHOSTS ? Math.max(0, ev.max_reserve - list.length) : 0;
-    const cls = [
-      'reserve',
-      open && 'is-open',
-      open && memberId && (reason ? 'is-blocked' : 'is-target'),
-      over?.startsWith(zone) && 'is-over',
-      clickable && 'is-clickable',
-    ]
-      .filter(Boolean)
-      .join(' ');
-
     return (
-      <div
-        className={cls}
-        // 收合時擋下拖放（不冒泡到項目框，避免誤排進正式名單）
-        onDragOver={(e) => {
-          if (open) return dragOver(e, zone);
-          e.stopPropagation();
-          if (over) setOver(null);
-        }}
-        onDragLeave={(e) => dragLeave(e, zone)}
-        onDrop={(e) => dropOnReserve(e, s, null)}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (clickable && selected) placeInReserve(s, selected, null, null);
-        }}
-      >
-        <button
-          type="button"
-          className="reserve-toggle"
-          aria-expanded={open}
-          aria-controls={`reserve-${ev.id}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleReserve(ev.id);
-          }}
-        >
-          <span>候補人員名單</span>
-          <span className="reserve-count">
-            <b>{list.length}</b> / {ev.max_reserve}
-          </span>
-          <span className="reserve-caret" aria-hidden>
-            ▾
-          </span>
-        </button>
-        {open && (
-          <div id={`reserve-${ev.id}`} className="reserve-body">
-            {editable && (
-              <p className={`small reserve-hint ${reason ? 'entry-zone-reason' : 'muted'}`}>
-                {reason ?? '依順序遞補：新加入的排在最後，拖到其他候補身上可插入該順位。'}
-              </p>
-            )}
-            <ol className="reserve-list">
-              {list.map((r, i) => {
-                const m = membersById.get(r.member_id);
-                if (!m) return null;
-                const slot = `${zone}:${i}`;
-                return (
-                  <li
-                    key={m.id}
-                    className={`reserve-slot ${over === slot ? 'is-over' : ''}`}
-                    onDragOver={(e) => dragOver(e, slot)}
-                    onDragLeave={(e) => dragLeave(e, slot)}
-                    onDrop={(e) => dropOnReserve(e, s, i + 1)}
-                  >
-                    <span className="reserve-no">{i + 1}</span>
-                    <Figure
-                      member={m}
-                      title={figureTitle(m)}
-                      selected={selected === m.id || drag?.memberId === m.id}
-                      onSelect={editable ? () => toggleSelect(m.id) : undefined}
-                      onDragStart={editable ? (e) => startDrag(e, m.id, { eventId: ev.id, reserve: true }) : undefined}
-                      onDragEnd={endDrag}
-                      onRemove={editable ? () => unplace({ eventId: ev.id, reserve: true }, m.id) : undefined}
-                      removeLabel={`把 ${m.name} 移出候補`}
-                    />
-                  </li>
-                );
-              })}
-              {Array.from({ length: ghosts }, (_, k) => (
-                <li
-                  key={`ghost-${k}`}
-                  // 拖到候補區空白處時，標出實際會排入的下一個順位
-                  className={`reserve-slot ${k === 0 && over === zone && !reason ? 'is-over' : ''}`}
-                  aria-hidden
-                >
-                  <span className="reserve-no">{list.length + k + 1}</span>
-                  <GhostFigure />
-                </li>
-              ))}
-            </ol>
-          </div>
-        )}
-      </div>
+      <ReservePanel
+        id={ev.id}
+        max={ev.max_reserve}
+        members={reservesOf(reserves, ev.id).flatMap((r) => membersById.get(r.member_id) ?? [])}
+        open={openReserves.has(ev.id)}
+        onToggle={() => toggleReserve(ev.id)}
+        editable={editable}
+        active={!!memberId}
+        clickable={!drag && !!selected && editable}
+        reason={memberId ? reserveBlock(s, memberId) : null}
+        over={over}
+        titleOf={(id) => figureTitle(membersById.get(id)!)}
+        isSelected={(id) => selected === id || drag?.memberId === id}
+        onSelect={toggleSelect}
+        onDragStart={(e, id) => startDrag(e, id, { eventId: ev.id, reserve: true })}
+        onDragEnd={endDrag}
+        onZoneOver={(e, zone) => (zone ? dragOver(e, zone) : setOver(null))}
+        onZoneLeave={dragLeave}
+        onDrop={(e, position) => dropOnReserve(e, s, position)}
+        onPlaceSelected={() => selected && placeInReserve(s, selected, null, null)}
+        onRemove={(id) => unplace({ eventId: ev.id, reserve: true }, id)}
+      />
     );
   }
 

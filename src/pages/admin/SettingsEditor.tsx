@@ -179,13 +179,10 @@ function EventRow({ event, onChanged }: { event: SportEvent; onChanged: () => vo
         <Field label="女性至少">
           <input type="number" min={0} value={f.female} onChange={(e) => setF({ ...f, female: e.target.value })} />
         </Field>
-        {isCompanyEvent(event) ? (
-          <span className="muted small">以公司為單位組隊：「每隊」指每支公司隊伍</span>
-        ) : (
-          <Field label="候補上限">
-            <input type="number" min={0} value={f.reserve} onChange={(e) => setF({ ...f, reserve: e.target.value })} />
-          </Field>
-        )}
+        <Field label="候補上限">
+          <input type="number" min={0} value={f.reserve} onChange={(e) => setF({ ...f, reserve: e.target.value })} />
+        </Field>
+        {isCompanyEvent(event) && <span className="muted small">以公司為單位組隊：「每隊」指每支公司隊伍</span>}
       </div>
       <div className="event-row-rules">
         <Field label="競賽規則" hint="顯示於前台「競賽規則」，保留換行">

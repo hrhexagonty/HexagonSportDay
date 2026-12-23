@@ -172,6 +172,9 @@ export interface DataApi {
   deleteOrgSquad(id: string): Promise<void>;
   addSquadMember(squadId: string, memberId: string): Promise<void>;
   removeSquadMember(squadId: string, memberId: string): Promise<void>;
+  /** 排進某隊候補第 position 位（1 起算；null = 最後），或調整順序；原為該隊正式選手時一併移出 */
+  placeSquadReserve(squadId: string, memberId: string, position: number | null): Promise<void>;
+  removeSquadReserve(squadId: string, memberId: string): Promise<void>;
   /** 送出（檢查人數與女性下限）或取消送出 */
   setSquadSubmitted(id: string, submitted: boolean): Promise<void>;
 

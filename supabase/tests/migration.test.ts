@@ -1059,14 +1059,14 @@ describe('候補人員名單', () => {
     await as(U.admin, 'update settings set registration_open = true where id = 1');
   });
 
-  it('各項目預設候補上限：同心鼓 10、四關障礙 15、嗨ROX 15、毛毛蟲 10，健力不開放', async () => {
+  it('各項目預設候補上限：同心鼓 10、四關障礙 15、嗨ROX 15、毛毛蟲 10、健力 5', async () => {
     const r = await asAnon<{ id: string; n: number }>('select id, max_reserve n from events order by sort_order');
     expect(r.rows).toEqual([
       { id: 'fun1', n: 10 },
       { id: 'fun2', n: 15 },
       { id: 'fun3', n: 15 },
       { id: 'fun4', n: 10 },
-      { id: 'powerlifting', n: 0 },
+      { id: 'powerlifting', n: 5 },
     ]);
   });
 
@@ -1091,7 +1091,7 @@ describe('候補人員名單', () => {
     expect(await listOf('fun3', team.w2)).toEqual(['戊二男1']);
   });
 
-  it('不可超過候補上限；上限調低後仍可調整既有候補的順序；上限 0 或健力不開放候補', async () => {
+  it('不可超過候補上限；上限調低後仍可調整既有候補的順序；上限 0 不開放候補；健力不走這個函式', async () => {
     await as(U.admin, `update events set max_reserve = 4 where id = 'fun3'`);
     await expect(place(U.f, 'fun3', '戊一女2')).rejects.toThrow('候補最多 4 人');
     await as(U.admin, `update events set max_reserve = 2 where id = 'fun3'`);
@@ -1143,5 +1143,125 @@ describe('候補人員名單', () => {
     await db.query(`delete from org_squad_members where member_id = $1`, [await memberId('戊一女2')]);
     await as(U.f, 'delete from members where id = $1', [await memberId('戊一女2')]);
     expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一男4', '戊一女1', '戊一男3', '戊一男2']);
+  });
+});
+
+describe('健力候補人員', () => {
+  const squad: Record<string, string> = {};
+  const create = async (key: string, user: string, orgName: string) => {
+    squad[key] = (
+      await as<{ id: string }>(user, `insert into org_squads (org_id, event_id) values ($1, 'powerlifting') returning id`, [org[orgName]])
+    ).rows[0].id;
+  };
+  const place = async (user: string, key: string, name: string, position: number | null = null) =>
+    as(user, 'select place_squad_reserve($1, $2, $3)', [squad[key], await memberId(name), position]);
+  const join1 = async (user: string, key: string, name: string) =>
+    as(user, 'insert into org_squad_members (squad_id, member_id) values ($1, $2)', [squad[key], await memberId(name)]);
+  const submit = (user: string, key: string, on: boolean) =>
+    as(user, `update org_squads set submitted_at = ${on ? 'now()' : 'null'} where id = $1`, [squad[key]]);
+  const reserves = async (key: string, user = U.admin) =>
+    (
+      await as<{ name: string }>(
+        user,
+        `select m.name from org_squad_reserves r join members m on m.id = r.member_id where r.squad_id = $1 order by r.sort_order`,
+        [squad[key]],
+      )
+    ).rows.map((r) => r.name);
+  const regulars = async (key: string) =>
+    (
+      await db.query<{ name: string }>(
+        `select m.name from org_squad_members s join members m on m.id = s.member_id where s.squad_id = $1 order by m.name`,
+        [squad[key]],
+      )
+    ).rows.map((r) => r.name);
+
+  beforeAll(async () => {
+    await as(U.admin, 'update settings set registration_open = true where id = 1');
+    await as(U.admin, 'delete from org_squads');
+    // 縮小成隊人數，方便測試送出
+    await as(U.admin, `update events set min_per_team = 2, max_per_team = 2, min_female = 1 where id = 'powerlifting'`);
+    await create('a', U.f, '戊');
+    await create('b', U.g, '戊');
+    await create('j', U.h, '己');
+  });
+
+  it('依序排放、可插入順位；同公司各分隊同仁都可以，不能選他公司；最多 5 人', async () => {
+    await place(U.f, 'a', '戊一男1');
+    await place(U.f, 'a', '戊二男1', 9);
+    await place(U.g, 'a', '戊一男3', 1);
+    expect(await reserves('a')).toEqual(['戊一男3', '戊一男1', '戊二男1']);
+    await place(U.f, 'a', '戊一男3', 2);
+    expect(await reserves('a')).toEqual(['戊一男1', '戊一男3', '戊二男1']);
+    await expect(place(U.f, 'a', '己女1')).rejects.toThrow('同公司');
+    await place(U.f, 'a', '戊一男4');
+    await place(U.f, 'a', '戊一男5');
+    await expect(place(U.f, 'a', '戊二男2')).rejects.toThrow('候補最多 5 人');
+    await place(U.f, 'a', '戊一男5', 1); // 額滿時仍可調整順序
+    expect(await reserves('a')).toEqual(['戊一男5', '戊一男1', '戊一男3', '戊二男1', '戊一男4']);
+    await as(U.f, 'delete from org_squad_reserves where squad_id = $1 and member_id = $2', [squad.a, await memberId('戊一男3')]);
+    await place(U.f, 'a', '戊二男2');
+    expect(await reserves('a')).toEqual(['戊一男5', '戊一男1', '戊二男1', '戊一男4', '戊二男2']);
+  });
+
+  it('一人只能在一隊（正式與候補合計）；同一隊內正式與候補互斥', async () => {
+    await expect(place(U.g, 'b', '戊一男1')).rejects.toThrow('每人只能參加一隊');
+    await expect(join1(U.g, 'b', '戊一男1')).rejects.toThrow('每人只能參加一隊');
+    await join1(U.f, 'a', '戊一男1'); // 遞補為正式
+    expect(await reserves('a')).toEqual(['戊一男5', '戊二男1', '戊一男4', '戊二男2']);
+    await expect(place(U.g, 'b', '戊一男1')).rejects.toThrow('每人只能參加一隊');
+    await place(U.f, 'a', '戊一男1', 2); // 正式改為候補
+    expect(await regulars('a')).toEqual([]);
+    expect(await reserves('a')).toEqual(['戊一男5', '戊一男1', '戊二男1', '戊一男4', '戊二男2']);
+  });
+
+  it('候補不計入成隊人數；送出後仍可調整候補，但不能把正式選手改為候補、也不能遞補', async () => {
+    await expect(submit(U.f, 'a', true)).rejects.toThrow('目前 0 人');
+    await join1(U.f, 'a', '戊一女1');
+    await join1(U.f, 'a', '戊一男1');
+    await expect(join1(U.f, 'a', '戊一男5')).rejects.toThrow('最多 2 人');
+    expect((await reserves('a'))[0]).toBe('戊一男5'); // 遞補失敗時候補順位保留
+    await submit(U.f, 'a', true);
+    await place(U.f, 'a', '戊二男2', 1);
+    expect(await reserves('a')).toEqual(['戊二男2', '戊一男5', '戊二男1', '戊一男4']);
+    await expect(place(U.f, 'a', '戊一男1')).rejects.toThrow('已送出');
+    await expect(join1(U.f, 'a', '戊一男5')).rejects.toThrow('已送出');
+    expect(await regulars('a')).toEqual(['戊一女1', '戊一男1'].sort());
+    expect(await reserves('a')).toEqual(['戊二男2', '戊一男5', '戊二男1', '戊一男4']);
+  });
+
+  it('只有該公司窗口與管理員能安排；委外廠商唯讀；不可繞過 place_squad_reserve 直接寫入', async () => {
+    await expect(place(U.h, 'a', '戊二女1')).rejects.toThrow('無權限');
+    await expect(place(U.v1, 'a', '戊二女1')).rejects.toThrow('無權限');
+    expect(await reserves('a', U.h)).toEqual([]);
+    expect(await reserves('a', U.v1)).toHaveLength(4);
+    expect((await as(U.h, 'delete from org_squad_reserves')).affectedRows).toBe(0);
+    expect((await as(U.v1, 'delete from org_squad_reserves')).affectedRows).toBe(0);
+    const id = await memberId('戊二女1');
+    await expect(
+      as(U.f, `insert into org_squad_reserves (squad_id, event_id, member_id, sort_order) values ($1, 'powerlifting', $2, 1)`, [squad.a, id]),
+    ).rejects.toThrow('permission denied');
+    await expect(as(U.f, 'update org_squad_reserves set sort_order = 1')).rejects.toThrow('permission denied');
+    await expect(asAnon('select * from org_squad_reserves')).rejects.toThrow('permission denied');
+    await expect(asAnon('select place_squad_reserve($1, $2)', [squad.a, id])).rejects.toThrow('permission denied');
+  });
+
+  it('截止後窗口不可調整，管理員可以；上限可由後台調整；刪除隊伍時候補一併移除', async () => {
+    await as(U.admin, 'update settings set registration_open = false where id = 1');
+    await expect(place(U.f, 'a', '戊二女1')).rejects.toThrow('截止');
+    await expect(as(U.f, 'delete from org_squad_reserves where squad_id = $1', [squad.a])).rejects.toThrow('截止');
+    await place(U.admin, 'a', '戊二女1', 1);
+    expect((await reserves('a'))[0]).toBe('戊二女1');
+    await as(U.admin, 'update settings set registration_open = true where id = 1');
+
+    await as(U.admin, `update events set max_reserve = 0 where id = 'powerlifting'`);
+    await expect(place(U.g, 'b', '戊二女2')).rejects.toThrow('不開放候補');
+    await as(U.admin, `update events set max_reserve = 5 where id = 'powerlifting'`);
+
+    await submit(U.f, 'a', false);
+    await as(U.f, 'delete from org_squads where id = $1', [squad.a]);
+    expect((await db.query('select 1 from org_squad_reserves where squad_id = $1', [squad.a])).rows).toEqual([]);
+    await place(U.g, 'b', '戊一男5'); // 原隊刪除後可加入其他隊
+    expect(await reserves('b')).toEqual(['戊一男5']);
+    await as(U.admin, `update events set min_per_team = 10, max_per_team = 10, min_female = 4 where id = 'powerlifting'`);
   });
 });

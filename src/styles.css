@@ -3138,6 +3138,10 @@ button.chip:hover {
   border-style: solid;
   border-color: rgba(16, 185, 129, 0.25);
 }
+.squad-reserves {
+  align-items: center;
+  margin-top: 0.4rem;
+}
 .squad-actions {
   display: flex;
   justify-content: flex-end;

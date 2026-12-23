@@ -3,6 +3,7 @@ import { Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { Figure, GenderLegend, GhostFigure } from '../components/Figure';
 import { OrgAddressForm } from '../components/OrgAddressForm';
+import { ReservePanel } from '../components/ReservePanel';
 import { useToast } from '../components/Toast';
 import { Badge, EmptyState, ErrorBox, Eyebrow, IssueList, Loading } from '../components/ui';
 import { api } from '../lib/api';
@@ -10,9 +11,11 @@ import { formatDateTime } from '../lib/format';
 import { missingAddressFields } from '../lib/orgAddress';
 import {
   checkAddSquadMember,
+  checkPlaceSquadReserve,
   checkSubmitSquad,
   companyEvents,
   evaluateSquad,
+  insertAt,
   registrationOpen,
   teamSizeLabel,
 } from '../lib/rules';
@@ -31,14 +34,21 @@ import { useAsync } from '../lib/useAsync';
 // - 健力：顯示公司在各分隊的同仁（人偶，只有姓名與性別）
 // - 「組成隊伍」建立一組空白報名區塊（草稿）；同仁拖進區塊即加入，拖回左側或按 × 移出
 // - 送出時檢查人數與女性下限（與 DB trigger 同規則），通過才成隊；截止前可取消送出再修改
-// - 觸控裝置：先點人偶，再點隊伍區塊
+// - 每隊下方有「候補人員名單」（預設收合、依順位排放）；候補不影響成隊，已送出的隊伍在截止前仍可調整候補
+// - 觸控裝置：先點人偶，再點隊伍區塊（或展開的候補區）
 
 const DRAG_TYPE = 'application/x-hexagon-colleague';
 
+/** 人偶目前所在的位置：某隊的正式名單或候補名單 */
+interface Source {
+  squadId: string;
+  reserve: boolean;
+}
+
 interface DragState {
   memberId: string;
-  /** 從哪一隊拖出；null = 從左側同仁區 */
-  fromSquadId: string | null;
+  /** 從哪裡拖出；null = 從左側同仁區 */
+  from: Source | null;
 }
 
 /** 「健力比賽」→「健力」，用於按鈕與隊伍名稱 */
@@ -71,7 +81,10 @@ function CompanyBoard({
   }, [serverSquads]);
 
   const [drag, setDrag] = useState<DragState | null>(null);
+  /** 拖曳經過的放置區：隊伍 id、'pool' 或候補區（見 ReservePanel） */
   const [over, setOver] = useState<string | null>(null);
+  /** 展開候補名單的隊伍（預設全部收合） */
+  const [openReserves, setOpenReserves] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -90,10 +103,13 @@ function CompanyBoard({
     }
     return map;
   }, [ordered, cEvents]);
-  /** 同仁 → 所在隊伍 */
-  const squadOf = useMemo(() => {
-    const map = new Map<string, OrgSquad>();
-    for (const s of squads) for (const id of s.member_ids) map.set(id, s);
+  /** 同仁 → 所在隊伍與候補順位（0 = 正式選手） */
+  const placeOf = useMemo(() => {
+    const map = new Map<string, { squadId: string; no: number }>();
+    for (const s of squads) {
+      s.reserve_ids.forEach((id, i) => map.set(id, { squadId: s.id, no: i + 1 }));
+      s.member_ids.forEach((id) => map.set(id, { squadId: s.id, no: 0 }));
+    }
     return map;
   }, [squads]);
 
@@ -108,24 +124,30 @@ function CompanyBoard({
 
   const genders = (s: OrgSquad) => s.member_ids.map((id) => byId.get(id)?.gender ?? 'M');
 
-  /** 把同仁放進隊伍前的檢查；fromSquadId 不為 null 代表從其他隊換過來 */
-  function blockReason(target: OrgSquad, memberId: string, fromSquadId: string | null): string | null {
+  const findSquad = (id: string | undefined) => squads.find((s) => s.id === id);
+
+  /** 從某個位置移出後的隊伍清單 */
+  const without = (prev: OrgSquad[], src: Source, memberId: string) =>
+    prev.map((s) => {
+      if (s.id !== src.squadId) return s;
+      const drop = (ids: string[]) => ids.filter((x) => x !== memberId);
+      return src.reserve ? { ...s, reserve_ids: drop(s.reserve_ids) } : { ...s, member_ids: drop(s.member_ids) };
+    });
+
+  /**
+   * 加入正式名單（reserve = false）或候補（true）前的檢查；from 不為 null 代表從其他位置換過來
+   * 只有候補的調整不受「已送出」限制
+   */
+  function blockReason(target: OrgSquad, memberId: string, from: Source | null, reserve: boolean): string | null {
     const member = byId.get(memberId);
     const event = eventById.get(target.event_id);
     if (!member || !event) return '找不到同仁或項目';
-    const from = fromSquadId ? squads.find((s) => s.id === fromSquadId) : undefined;
-    if (from?.submitted_at) return '已送出的隊伍不可調整，請先取消送出';
-    const eventSquads = squads
-      .filter((s) => s.event_id === target.event_id)
-      .map((s) => (s.id === fromSquadId ? { ...s, member_ids: s.member_ids.filter((x) => x !== memberId) } : s));
-    return checkAddSquadMember({
-      settings,
-      event,
-      squad: eventSquads.find((s) => s.id === target.id) ?? target,
-      member,
-      eventSquads,
-      isAdmin: false,
-    });
+    if (from && !from.reserve && findSquad(from.squadId)?.submitted_at) return '已送出的隊伍不可調整正式選手，請先取消送出';
+    const eventSquads = (from && from.squadId !== target.id ? without(squads, from, memberId) : squads).filter(
+      (s) => s.event_id === target.event_id,
+    );
+    const args = { settings, event, squad: target, member, eventSquads, isAdmin: false };
+    return reserve ? checkPlaceSquadReserve(args) : checkAddSquadMember(args);
   }
 
   async function apply(update: (prev: OrgSquad[]) => OrgSquad[], op: () => Promise<unknown>) {
@@ -141,53 +163,77 @@ function CompanyBoard({
     }
   }
 
-  const withMembers = (prev: OrgSquad[], id: string, fn: (ids: string[]) => string[]) =>
-    prev.map((s) => (s.id === id ? { ...s, member_ids: fn(s.member_ids) } : s));
+  const removeFrom = (src: Source, memberId: string) =>
+    src.reserve ? api.removeSquadReserve(src.squadId, memberId) : api.removeSquadMember(src.squadId, memberId);
 
-  function place(target: OrgSquad, memberId: string, fromSquadId: string | null) {
-    if (fromSquadId === target.id) return;
-    const reason = blockReason(target, memberId, fromSquadId);
+  /** 換隊：先移出原隊再加入；加入失敗時放回原位置 */
+  async function moveAcross(src: Source, memberId: string, add: () => Promise<unknown>) {
+    const index = findSquad(src.squadId)?.reserve_ids.indexOf(memberId) ?? -1;
+    await removeFrom(src, memberId);
+    try {
+      await add();
+    } catch (err) {
+      const back = src.reserve
+        ? api.placeSquadReserve(src.squadId, memberId, index + 1)
+        : api.addSquadMember(src.squadId, memberId);
+      await back.catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /** 加入正式名單；同一隊的候補會一併移出（資料庫同一個交易完成） */
+  function place(target: OrgSquad, memberId: string, from: Source | null) {
+    if (from && !from.reserve && from.squadId === target.id) return;
+    const reason = blockReason(target, memberId, from, false);
     if (reason) {
       toast.error(reason);
       return;
     }
-    if (!fromSquadId) {
-      void apply(
-        (prev) => withMembers(prev, target.id, (ids) => [...ids, memberId]),
-        () => api.addSquadMember(target.id, memberId),
-      );
-      return;
-    }
-    const from = fromSquadId;
-    // 換隊：先移出原隊再加入；加入失敗時放回原隊
+    const add = () => api.addSquadMember(target.id, memberId);
     void apply(
       (prev) =>
-        withMembers(
-          withMembers(prev, from, (ids) => ids.filter((x) => x !== memberId)),
-          target.id,
-          (ids) => [...ids, memberId],
+        without(from ? without(prev, from, memberId) : prev, { squadId: target.id, reserve: true }, memberId).map((s) =>
+          s.id === target.id ? { ...s, member_ids: [...s.member_ids, memberId] } : s,
         ),
-      async () => {
-        await api.removeSquadMember(from, memberId);
-        try {
-          await api.addSquadMember(target.id, memberId);
-        } catch (err) {
-          await api.addSquadMember(from, memberId).catch(() => undefined);
-          throw err;
-        }
-      },
+      () => (from && from.squadId !== target.id ? moveAcross(from, memberId, add) : add()),
     );
   }
 
-  function unplace(squad: OrgSquad, memberId: string) {
-    if (squad.submitted_at) {
-      toast.error('已送出的隊伍不可調整，請先取消送出');
+  /** 排入候補第 position 位（1 起算；null = 最後），或調整順序；原為本隊正式選手時一併移出 */
+  function placeInReserve(target: OrgSquad, memberId: string, position: number | null, from: Source | null) {
+    const reason = blockReason(target, memberId, from, true);
+    if (reason) {
+      toast.error(reason);
       return;
     }
+    // 位置沒有改變就不送出
+    const current = target.reserve_ids.indexOf(memberId) + 1;
+    const last = target.reserve_ids.length;
+    if (current > 0 && current === Math.min(position ?? last, last)) return;
+    const add = () => api.placeSquadReserve(target.id, memberId, position);
     void apply(
-      (prev) => withMembers(prev, squad.id, (ids) => ids.filter((x) => x !== memberId)),
-      () => api.removeSquadMember(squad.id, memberId),
+      (prev) =>
+        without(from ? without(prev, from, memberId) : prev, { squadId: target.id, reserve: false }, memberId).map((s) =>
+          s.id === target.id ? { ...s, reserve_ids: insertAt(s.reserve_ids, memberId, position) } : s,
+        ),
+      () => (from && from.squadId !== target.id ? moveAcross(from, memberId, add) : add()),
     );
+  }
+
+  function unplace(src: Source, memberId: string) {
+    if (!src.reserve && findSquad(src.squadId)?.submitted_at) {
+      toast.error('已送出的隊伍不可調整正式選手，請先取消送出');
+      return;
+    }
+    void apply((prev) => without(prev, src, memberId), () => removeFrom(src, memberId));
+  }
+
+  function toggleReserve(squadId: string) {
+    setOpenReserves((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(squadId)) next.add(squadId);
+      return next;
+    });
   }
 
   /** 建立 / 刪除 / 送出：等伺服器完成再重新載入 */
@@ -214,10 +260,10 @@ function CompanyBoard({
   }
 
   // ---- 拖曳 ----
-  function startDrag(e: DragEvent, memberId: string, fromSquadId: string | null) {
+  function startDrag(e: DragEvent, memberId: string, from: Source | null) {
     e.dataTransfer.setData(DRAG_TYPE, memberId);
     e.dataTransfer.effectAllowed = 'move';
-    setDrag({ memberId, fromSquadId });
+    setDrag({ memberId, from });
     setSelected(null);
   }
   function endDrag() {
@@ -238,21 +284,27 @@ function CompanyBoard({
     e.preventDefault();
     const d = drag;
     endDrag();
-    if (d) place(target, d.memberId, d.fromSquadId);
+    if (d) place(target, d.memberId, d.from);
+  }
+  function dropOnReserve(e: DragEvent, target: OrgSquad, position: number | null) {
+    e.preventDefault();
+    const d = drag;
+    endDrag();
+    if (d) placeInReserve(target, d.memberId, position, d.from);
   }
   function dropOnPool(e: DragEvent) {
     e.preventDefault();
     const d = drag;
     endDrag();
-    const from = d?.fromSquadId ? squads.find((s) => s.id === d.fromSquadId) : undefined;
-    if (d && from) unplace(from, d.memberId);
+    if (d?.from) unplace(d.from, d.memberId);
   }
 
   const toggleSelect = (id: string) => setSelected((cur) => (cur === id ? null : id));
 
   function title(m: RosterMember) {
-    const s = squadOf.get(m.id);
-    return `${m.name}（${GENDER_LABEL[m.gender]}）· ${m.team_name}${s ? `\n已加入「${squadLabel.get(s.id)}」` : ''}`;
+    const p = placeOf.get(m.id);
+    const joined = p ? `\n已加入「${squadLabel.get(p.squadId)}」${p.no > 0 ? `候補第 ${p.no} 順位` : ''}` : '';
+    return `${m.name}（${GENDER_LABEL[m.gender]}）· ${m.team_name}${joined}`;
   }
 
   // ---- 同仁區（依分隊分組、可搜尋） ----
@@ -268,7 +320,8 @@ function CompanyBoard({
   }
   const female = roster.filter((m) => m.gender === 'F').length;
   const selectedMember = selected ? byId.get(selected) : undefined;
-  const draggingFromSquad = !!drag?.fromSquadId;
+  const draggingFromSquad = !!drag?.from;
+  const hasReserve = cEvents.some((ev) => ev.max_reserve > 0);
 
   const pool = (
     <section
@@ -293,8 +346,10 @@ function CompanyBoard({
         {!editable
           ? '報名已截止，僅供檢視。'
           : draggingFromSquad
-            ? '放開即把同仁移出隊伍'
-            : '拖曳人偶到隊伍區塊；也可先點人偶再點隊伍。每人只能參加一隊。'}
+            ? drag?.from?.reserve
+              ? '放開即移出候補名單'
+              : '放開即把同仁移出隊伍'
+            : `拖曳人偶到隊伍區塊；也可先點人偶再點隊伍。每人只能參加一隊${hasReserve ? '（含候補）' : ''}。`}
       </p>
       {roster.length === 0 ? (
         <p className="entry-pool-empty muted small">各分隊尚未登錄這家公司的同仁，請先在「我的隊伍」的隊員名單新增。</p>
@@ -308,18 +363,19 @@ function CompanyBoard({
             </div>
             <div className="figure-grid">
               {g.list.map((m) => {
-                const s = squadOf.get(m.id);
-                const no = s ? squadLabel.get(s.id)?.split('#')[1] : undefined;
+                const p = placeOf.get(m.id);
+                const no = p ? squadLabel.get(p.squadId)?.split('#')[1] : undefined;
                 return (
                   <Figure
                     key={m.id}
                     member={m}
                     title={title(m)}
-                    badge={no ? `#${no}` : undefined}
-                    dimmed={!!s}
+                    badge={p && p.no > 0 ? '候' : no ? `#${no}` : undefined}
+                    badgeReserve={!!p && p.no > 0}
+                    dimmed={!!p}
                     selected={selected === m.id || drag?.memberId === m.id}
                     onSelect={editable ? () => toggleSelect(m.id) : undefined}
-                    onDragStart={editable && !s ? (e) => startDrag(e, m.id, null) : undefined}
+                    onDragStart={editable && !p ? (e) => startDrag(e, m.id, null) : undefined}
                     onDragEnd={endDrag}
                   />
                 );
@@ -331,14 +387,43 @@ function CompanyBoard({
     </section>
   );
 
+  /** 隊伍下方的候補人員名單；已送出的隊伍在截止前仍可調整候補 */
+  function renderReserve(squad: OrgSquad, event: SportEvent) {
+    const memberId = drag?.memberId ?? (editable ? selected : null);
+    return (
+      <ReservePanel
+        id={squad.id}
+        max={event.max_reserve}
+        members={squad.reserve_ids.flatMap((id) => byId.get(id) ?? [])}
+        open={openReserves.has(squad.id)}
+        onToggle={() => toggleReserve(squad.id)}
+        editable={editable}
+        active={!!memberId}
+        clickable={!drag && !!selected && editable}
+        reason={memberId ? blockReason(squad, memberId, drag?.from ?? null, true) : null}
+        over={over}
+        titleOf={(id) => title(byId.get(id)!)}
+        isSelected={(id) => selected === id || drag?.memberId === id}
+        onSelect={toggleSelect}
+        onDragStart={(e, id) => startDrag(e, id, { squadId: squad.id, reserve: true })}
+        onDragEnd={endDrag}
+        onZoneOver={(e, zone) => (zone ? dragOver(e, zone) : setOver(null))}
+        onZoneLeave={dragLeave}
+        onDrop={(e, position) => dropOnReserve(e, squad, position)}
+        onPlaceSelected={() => selected && placeInReserve(squad, selected, null, null)}
+        onRemove={(id) => unplace({ squadId: squad.id, reserve: true }, id)}
+      />
+    );
+  }
+
   // 以函式產生（不要宣告成內部元件，否則每次重繪都會重新掛載、打斷拖曳）
   function renderSquad(squad: OrgSquad, event: SportEvent) {
     const st = evaluateSquad(event, genders(squad));
     const submitted = !!squad.submitted_at;
-    const home = drag?.fromSquadId === squad.id;
+    const home = drag?.from?.squadId === squad.id && !drag.from.reserve;
     const memberId = drag?.memberId ?? (editable ? selected : null);
     const active = !!memberId && !home;
-    const reason = active && memberId ? blockReason(squad, memberId, drag?.fromSquadId ?? null) : null;
+    const reason = active && memberId ? blockReason(squad, memberId, drag?.from ?? null, false) : null;
     const clickable = !drag && !!selected && editable && !submitted;
     const ghosts = Math.max(0, event.max_per_team - squad.member_ids.length);
     const cls = [
@@ -346,6 +431,7 @@ function CompanyBoard({
       'entry-zone',
       'squad-card',
       submitted && 'is-submitted',
+      event.max_reserve > 0 && 'has-reserve',
       active && (reason ? 'is-blocked' : 'is-target'),
       over === squad.id && 'is-over',
       clickable && 'is-clickable',
@@ -366,7 +452,8 @@ function CompanyBoard({
         onKeyDown={
           clickable
             ? (e) => {
-                if (e.key === 'Enter' && selected) place(squad, selected, null);
+                // 只處理焦點在區塊本身的情況（框內的人偶、候補展開鈕有自己的按鍵行為）
+                if (e.key === 'Enter' && e.target === e.currentTarget && selected) place(squad, selected, null);
               }
             : undefined
         }
@@ -399,9 +486,9 @@ function CompanyBoard({
                 title={title(m)}
                 selected={selected === id || drag?.memberId === id}
                 onSelect={editable ? () => toggleSelect(id) : undefined}
-                onDragStart={canEdit ? (e) => startDrag(e, id, squad.id) : undefined}
+                onDragStart={canEdit ? (e) => startDrag(e, id, { squadId: squad.id, reserve: false }) : undefined}
                 onDragEnd={endDrag}
-                onRemove={canEdit ? () => unplace(squad, id) : undefined}
+                onRemove={canEdit ? () => unplace({ squadId: squad.id, reserve: false }, id) : undefined}
                 removeLabel={`把 ${m.name} 移出隊伍`}
               />
             );
@@ -410,6 +497,7 @@ function CompanyBoard({
             <GhostFigure key={`ghost-${k}`} />
           ))}
         </div>
+        {renderReserve(squad, event)}
         {!submitted && <IssueList issues={st.issues} />}
         {editable && (
           <div className="squad-actions" onClick={(e) => e.stopPropagation()}>
@@ -431,7 +519,7 @@ function CompanyBoard({
                   className="btn btn-danger-ghost btn-sm"
                   disabled={busy === squad.id}
                   onClick={() => {
-                    if (confirm(`刪除「${squadLabel.get(squad.id)}」？隊伍內的同仁會移回未分隊。`)) {
+                    if (confirm(`刪除「${squadLabel.get(squad.id)}」？隊伍內的同仁（含候補）會移回未分隊。`)) {
                       void act(squad.id, () => api.deleteOrgSquad(squad.id), '隊伍已刪除');
                     }
                   }}
@@ -467,8 +555,8 @@ function CompanyBoard({
                   <div>
                     <h2>{ev.name}</h2>
                     <p className="muted small">
-                      以公司為單位組隊 · {teamSizeLabel(ev)} · 女性至少 {ev.min_female} 人 · 一人只能參加一隊 · 已成隊 {done} /{' '}
-                      {list.length} 隊
+                      以公司為單位組隊 · {teamSizeLabel(ev)} · 女性至少 {ev.min_female} 人
+                      {ev.max_reserve > 0 && ` · 候補最多 ${ev.max_reserve} 人`} · 一人只能參加一隊 · 已成隊 {done} / {list.length} 隊
                     </p>
                   </div>
                   {editable && (
@@ -500,7 +588,7 @@ function CompanyBoard({
       {selectedMember && (
         <div className="entry-selbar" role="status">
           <span>
-            已選取 <b>{selectedMember.name}</b>：點選隊伍區塊即可加入
+            已選取 <b>{selectedMember.name}</b>：點選隊伍區塊即可加入{hasReserve && '；排候補請先展開候補名單再點選'}
           </span>
           <button className="btn btn-sm" onClick={() => setSelected(null)}>
             取消選取

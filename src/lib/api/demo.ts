@@ -10,9 +10,11 @@ import {
   checkAddMembers,
   checkAddSquadMember,
   checkPlaceReserve,
+  checkPlaceSquadReserve,
   checkSubmitSquad,
   checkWritable,
   entriesOfMembers,
+  insertAt,
   insertReserve,
   isCompanyEvent,
 } from '../rules';
@@ -20,14 +22,14 @@ import type { Member, MemberInput, Team } from '../types';
 import { createSeed, type DemoDb } from './demoSeed';
 import type { DataApi, InviteInfo } from './types';
 
-const STORAGE_KEY = 'hexagon-sportday-demo-v12';
+const STORAGE_KEY = 'hexagon-sportday-demo-v13';
 
 function load(): DemoDb {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DemoDb;
-      if (parsed.version === 12) return parsed;
+      if (parsed.version === 13) return parsed;
     }
   } catch {
     // localStorage 不可用或資料損毀時改用初始資料
@@ -198,7 +200,10 @@ export function createDemoApi(): DataApi {
     const gone = new Set(db.members.filter(predicate).map((m) => m.id));
     db.entries = db.entries.filter((e) => !gone.has(e.member_id));
     db.reserves = db.reserves.filter((r) => !gone.has(r.member_id));
-    db.squads.forEach((s) => (s.member_ids = s.member_ids.filter((id) => !gone.has(id))));
+    db.squads.forEach((s) => {
+      s.member_ids = s.member_ids.filter((id) => !gone.has(id));
+      s.reserve_ids = s.reserve_ids.filter((id) => !gone.has(id));
+    });
     db.members = db.members.filter((m) => !gone.has(m.id));
   }
 
@@ -598,6 +603,7 @@ export function createDemoApi(): DataApi {
         submitted_at: null,
         created_at: new Date().toISOString(),
         member_ids: [],
+        reserve_ids: [],
       };
       db.squads.push(squad);
       commit();
@@ -627,6 +633,35 @@ export function createDemoApi(): DataApi {
       });
       if (msg) fail(msg);
       sq.member_ids.push(memberId);
+      // 模擬 org_squad_members_after_insert：加入正式名單後移出同一隊的候補
+      sq.reserve_ids = sq.reserve_ids.filter((id) => id !== memberId);
+      commit();
+    },
+
+    // 模擬 place_squad_reserve()
+    async placeSquadReserve(squadId, memberId, position) {
+      const sq = getSquad(squadId);
+      const member = db.members.find((m) => m.id === memberId);
+      if (!member || member.org_id !== sq.org_id) return fail('只能選擇同公司的同仁');
+      const event = db.events.find((e) => e.id === sq.event_id) ?? fail('找不到項目');
+      const msg = checkPlaceSquadReserve({
+        settings: db.settings,
+        event,
+        squad: sq,
+        member,
+        eventSquads: db.squads.filter((s) => s.event_id === sq.event_id),
+        isAdmin: isAdmin(),
+      });
+      if (msg) fail(msg);
+      sq.member_ids = sq.member_ids.filter((id) => id !== memberId);
+      sq.reserve_ids = insertAt(sq.reserve_ids, memberId, position);
+      commit();
+    },
+
+    async removeSquadReserve(squadId, memberId) {
+      const sq = getSquad(squadId);
+      requireWritable();
+      sq.reserve_ids = sq.reserve_ids.filter((id) => id !== memberId);
       commit();
     },
 

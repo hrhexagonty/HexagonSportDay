@@ -31,10 +31,11 @@ export default function Squads({ data, onChanged }: { data: AdminData; onChanged
       (orgName.get(a.org_id) ?? '').localeCompare(orgName.get(b.org_id) ?? '', 'zh-TW') ||
       a.created_at.localeCompare(b.created_at),
   );
-  const people = (s: OrgSquad) => s.member_ids.map((id) => memberById.get(id)).filter((m): m is Member => !!m);
+  const people = (ids: string[]) => ids.map((id) => memberById.get(id)).filter((m): m is Member => !!m);
 
   const submitted = squads.filter((s) => s.submitted_at);
   const joined = submitted.reduce((n, s) => n + s.member_ids.length, 0);
+  const waiting = submitted.reduce((n, s) => n + s.reserve_ids.length, 0);
 
   async function run(op: () => Promise<void>, ok: string) {
     try {
@@ -47,10 +48,15 @@ export default function Squads({ data, onChanged }: { data: AdminData; onChanged
   }
 
   function exportCsv() {
-    const rows: Cell[][] = [['公司', '項目', '隊伍', '狀態', '送出時間', '姓名', '性別', '所屬分隊']];
+    const rows: Cell[][] = [['公司', '項目', '隊伍', '狀態', '送出時間', '姓名', '性別', '所屬分隊', '正式 / 候補']];
     for (const s of sorted) {
       const ev = events.find((e) => e.id === s.event_id);
-      for (const m of people(s)) {
+      // 先列正式選手，再依順位列候補
+      const list = [
+        ...people(s.member_ids).map((m) => ({ m, role: '正式' })),
+        ...people(s.reserve_ids).map((m, i) => ({ m, role: `候補 ${i + 1}` })),
+      ];
+      for (const { m, role } of list) {
         rows.push([
           orgName.get(s.org_id) ?? '',
           ev?.name ?? s.event_id,
@@ -60,6 +66,7 @@ export default function Squads({ data, onChanged }: { data: AdminData; onChanged
           m.name,
           GENDER_LABEL[m.gender],
           teamName.get(m.team_id) ?? '',
+          role,
         ]);
       }
     }
@@ -71,7 +78,7 @@ export default function Squads({ data, onChanged }: { data: AdminData; onChanged
   return (
     <div className="stack-lg">
       <div className="grid grid-stats">
-        <StatCard label="已成隊" value={`${submitted.length} 隊`} hint={`參賽 ${joined} 人`} tone={submitted.length ? 'ok' : 'neutral'} />
+        <StatCard label="已成隊" value={`${submitted.length} 隊`} hint={`參賽 ${joined} 人${waiting > 0 ? ` · 候補 ${waiting} 人` : ''}`} tone={submitted.length ? 'ok' : 'neutral'} />
         <StatCard label="草稿" value={`${squads.length - submitted.length} 隊`} hint="窗口尚未送出" />
         <StatCard label="已組隊公司" value={`${new Set(squads.map((s) => s.org_id)).size} / ${orgs.length} 家`} />
       </div>
@@ -84,7 +91,8 @@ export default function Squads({ data, onChanged }: { data: AdminData; onChanged
               <div>
                 <h2>{ev.name}</h2>
                 <p className="muted small">
-                  以公司為單位組隊 · {teamSizeLabel(ev)} · 女性至少 {ev.min_female} 人 · 一人只能參加一隊
+                  以公司為單位組隊 · {teamSizeLabel(ev)} · 女性至少 {ev.min_female} 人
+                  {ev.max_reserve > 0 && ` · 候補最多 ${ev.max_reserve} 人`} · 一人只能參加一隊
                 </p>
               </div>
               <div className="spacer" />
@@ -109,7 +117,8 @@ export default function Squads({ data, onChanged }: { data: AdminData; onChanged
                   </thead>
                   <tbody>
                     {list.map((s) => {
-                      const ps = people(s);
+                      const ps = people(s.member_ids);
+                      const rs = people(s.reserve_ids);
                       const st = evaluateSquad(
                         ev,
                         ps.map((m) => m.gender),
@@ -127,6 +136,7 @@ export default function Squads({ data, onChanged }: { data: AdminData; onChanged
                           <td className="nowrap">
                             {st.count} / {ev.max_per_team}
                             <div className="muted small">女 {st.female}</div>
+                            {rs.length > 0 && <div className="muted small">候補 {rs.length}</div>}
                           </td>
                           <td>
                             <div className="chips">
@@ -136,6 +146,16 @@ export default function Squads({ data, onChanged }: { data: AdminData; onChanged
                                 </span>
                               ))}
                             </div>
+                            {rs.length > 0 && (
+                              <div className="chips squad-reserves">
+                                <span className="muted small">候補</span>
+                                {rs.map((m, i) => (
+                                  <span key={m.id} className={`chip chip-sm chip-${m.gender === 'F' ? 'f' : 'm'}`} title={teamName.get(m.team_id)}>
+                                    {i + 1}. {m.name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
                           </td>
                           {!readOnly && (
                           <td className="nowrap">

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   checkAddEntry,
   checkPlaceReserve,
+  checkPlaceSquadReserve,
   checkAddMembers,
   checkAddSquadMember,
   checkSubmitSquad,
@@ -153,13 +154,14 @@ describe('公司組隊（健力）', () => {
     max_per_team: 4,
     min_female: 2,
   };
-  const squad = (id: string, member_ids: string[], submitted = false): OrgSquad => ({
+  const squad = (id: string, member_ids: string[], submitted = false, reserve_ids: string[] = []): OrgSquad => ({
     id,
     org_id: 'o1',
     event_id: 'pl',
     submitted_at: submitted ? '2027-01-01T00:00:00Z' : null,
     created_at: '2027-01-01T00:00:00Z',
     member_ids,
+    reserve_ids,
   });
 
   it('健力不能以隊伍報名', () => {
@@ -193,6 +195,31 @@ describe('公司組隊（健力）', () => {
     expect(checkAddSquadMember({ ...base, squad: squad('s3', [], true), eventSquads: [] })).toContain('取消送出');
     expect(checkAddSquadMember({ ...base, squad: squad('s4', ['b', 'c', 'd', 'e']), eventSquads: [] })).toContain('最多 4 人');
     expect(checkAddSquadMember({ ...base, squad: s1, eventSquads: [s1] })).toBeNull();
+    // 其他隊的候補也算已參加；自己這一隊的候補可遞補為正式
+    const s5 = squad('s5', [], false, ['a']);
+    expect(checkAddSquadMember({ ...base, squad: s1, eventSquads: [s1, s5] })).toContain('每人只能參加一隊');
+    expect(checkAddSquadMember({ ...base, squad: s5, eventSquads: [s1, s5] })).toBeNull();
+  });
+
+  it('健力候補：上限、一人一隊、已送出仍可調整候補但不能動正式選手', () => {
+    const a = { id: 'a', name: '隊員a' };
+    const base = { settings, event: pl, member: a, isAdmin: false }; // max_reserve = 2
+    const check = (sq: OrgSquad, others: OrgSquad[] = [], isAdmin = false) =>
+      checkPlaceSquadReserve({ ...base, isAdmin, squad: sq, eventSquads: [sq, ...others] });
+    expect(check(squad('s1', [], false, ['b']))).toBeNull();
+    expect(check(squad('s1', [], false, ['b', 'c']))).toContain('候補最多 2 人');
+    expect(check(squad('s1', [], false, ['b', 'c', 'a']))).toBeNull(); // 已在名單中 = 調整順序
+    expect(check(squad('s1', []), [squad('s2', ['a'])])).toContain('每人只能參加一隊');
+    expect(check(squad('s1', []), [squad('s2', [], false, ['a'])])).toContain('每人只能參加一隊');
+    expect(check(squad('s1', ['a']))).toBeNull(); // 正式改為候補
+    expect(check(squad('s1', ['b'], true))).toBeNull();
+    expect(check(squad('s1', ['a'], true))).toContain('取消送出');
+    expect(check(squad('s1', ['a'], true), [], true)).toBeNull();
+    const closed = { ...settings, registration_open: false };
+    expect(checkPlaceSquadReserve({ ...base, settings: closed, squad: squad('s1', []), eventSquads: [] })).toContain('截止');
+    expect(
+      checkPlaceSquadReserve({ ...base, event: { ...pl, max_reserve: 0 }, squad: squad('s1', []), eventSquads: [] }),
+    ).toContain('不開放候補');
   });
 });
 
