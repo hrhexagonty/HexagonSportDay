@@ -28,13 +28,14 @@ const TABS: { value: Tab; label: string; vendor: boolean }[] = [
 
 /** 委外廠商：只讀得到公司名稱、隊伍（隊長電話隱碼）、隊員（個資隱碼）、報名、健力隊伍與接駁 / 樣衣寄送資料（完整電話） */
 async function loadVendorData(): Promise<AdminData> {
-  const [settings, events, orgNames, teams, members, entries, squads, addresses] = await Promise.all([
+  const [settings, events, orgNames, teams, members, entries, reserves, squads, addresses] = await Promise.all([
     api.getSettings(),
     api.listEvents(),
     api.listOrgNames(),
     api.listTeams(),
     api.listMembers(),
     api.listEntries(),
+    api.listReserves(),
     api.listOrgSquads(),
     api.listOrgAddresses(),
   ]);
@@ -50,6 +51,7 @@ async function loadVendorData(): Promise<AdminData> {
     vendorContacts: [],
     members,
     entries,
+    reserves,
     squads,
     addresses,
     readOnly: true,
@@ -57,7 +59,7 @@ async function loadVendorData(): Promise<AdminData> {
 }
 
 async function loadAdminData(): Promise<AdminData> {
-  const [settings, events, orgs, teams, invites, contacts, vendors, vendorContacts, members, entries, squads, addresses] =
+  const [settings, events, orgs, teams, invites, contacts, vendors, vendorContacts, members, entries, reserves, squads, addresses] =
     await Promise.all([
       api.getSettings(),
       api.listEvents(),
@@ -69,6 +71,7 @@ async function loadAdminData(): Promise<AdminData> {
       api.listVendorContacts(),
       api.listMembers(),
       api.listEntries(),
+      api.listReserves(),
       api.listOrgSquads(),
       api.listOrgAddresses(),
     ]);
@@ -83,6 +86,7 @@ async function loadAdminData(): Promise<AdminData> {
     vendorContacts,
     members,
     entries,
+    reserves,
     squads,
     addresses,
     readOnly: false,

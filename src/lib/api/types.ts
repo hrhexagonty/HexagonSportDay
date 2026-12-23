@@ -1,5 +1,6 @@
 import type {
   EventEntry,
+  EventReserve,
   EventInput,
   GuidePage,
   Member,
@@ -182,6 +183,15 @@ export interface DataApi {
 
   // ---- 項目報名 ----
   listEntries(filter?: { teamId?: string }): Promise<EventEntry[]>;
+  /** 排進正式名單；若原本是同一項目的候補，會一併移出候補 */
   addEntry(entry: EventEntry): Promise<void>;
   removeEntry(eventId: string, memberId: string): Promise<void>;
+  /** 候補名單（順位請用 rules.ts 的 reservesOf 取得） */
+  listReserves(filter?: { teamId?: string }): Promise<EventReserve[]>;
+  /**
+   * 排入候補第 position 位（1 起算；null = 最後）或調整順序；後面的人依序往後移
+   * 若原本是同一項目的正式選手，會一併移出正式名單
+   */
+  placeReserve(eventId: string, memberId: string, position: number | null): Promise<void>;
+  removeReserve(eventId: string, memberId: string): Promise<void>;
 }

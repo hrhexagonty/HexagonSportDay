@@ -1,5 +1,6 @@
 import type {
   EventEntry,
+  EventReserve,
   Member,
   OrgAddress,
   OrgSquad,
@@ -26,6 +27,8 @@ export interface AdminData {
   vendorContacts: VendorContact[];
   members: Member[];
   entries: EventEntry[];
+  /** 各隊各項目的候補名單 */
+  reserves: EventReserve[];
   /** 公司組隊（健力） */
   squads: OrgSquad[];
   /** 公司地址（接駁車接送、樣衣寄送）；尚未填寫的公司沒有資料 */

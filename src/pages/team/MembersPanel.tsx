@@ -5,7 +5,7 @@ import { api } from '../../lib/api';
 import { checkTwId, maskId } from '../../lib/idNumber';
 import { IMPORT_COLUMNS, parseMemberRows } from '../../lib/importParse';
 import { cleanMemberInput, missingFields, validateMemberInput } from '../../lib/member';
-import { checkAddMembers } from '../../lib/rules';
+import { checkAddMembers, reservesOf } from '../../lib/rules';
 import {
   DIETS,
   DIET_LABEL,
@@ -274,7 +274,7 @@ function ImportPanel({ data, onDone }: { data: TeamPageData; onDone: () => void 
 }
 
 export default function MembersPanel({ data }: { data: TeamPageData }) {
-  const { members, entries, events, editable, settings, reload, merged, orgNames } = data;
+  const { members, entries, reserves, events, editable, settings, reload, merged, orgNames } = data;
   const toast = useToast();
   const [panel, setPanel] = useState<'none' | 'add' | 'import'>('none');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -284,9 +284,11 @@ export default function MembersPanel({ data }: { data: TeamPageData }) {
   const eventsByMember = useMemo(() => {
     const names = new Map(events.map((e) => [e.id, e.name]));
     const map = new Map<string, string[]>();
-    for (const e of entries) map.set(e.member_id, [...(map.get(e.member_id) ?? []), names.get(e.event_id) ?? e.event_id]);
+    const add = (memberId: string, label: string) => map.set(memberId, [...(map.get(memberId) ?? []), label]);
+    for (const e of entries) add(e.member_id, names.get(e.event_id) ?? e.event_id);
+    for (const ev of events) reservesOf(reserves, ev.id).forEach((r, i) => add(r.member_id, `${ev.name}（候補 ${i + 1}）`));
     return map;
-  }, [entries, events]);
+  }, [entries, reserves, events]);
 
   const canEdit = (m: Member) => editable && (data.isAdmin || m.org_id === data.myOrgId);
   // 資料待補：只算看得到個資的隊員（聯隊其他公司的隊員由該公司窗口負責）

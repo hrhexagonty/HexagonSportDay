@@ -3,7 +3,7 @@
 // - check*：寫入前的檢查，回傳錯誤訊息或 null；展示模式直接用它當作「資料庫限制」
 // 與 DB trigger（supabase/migrations）規則需保持一致
 
-import type { EventEntry, Gender, Member, OrgSquad, Settings, SportEvent, Team } from './types';
+import type { EventEntry, EventReserve, Gender, Member, OrgSquad, Settings, SportEvent, Team } from './types';
 
 export type IssueLevel = 'error' | 'warning';
 export interface Issue {
@@ -28,8 +28,8 @@ export function levelOf(issues: Issue[]): StatusLevel {
   return issues.length > 0 ? 'incomplete' : 'complete';
 }
 
-/** 依隊員清單篩出這些隊員的報名紀錄 */
-export function entriesOfMembers(entries: EventEntry[], members: Member[]): EventEntry[] {
+/** 依隊員清單篩出這些隊員的報名紀錄（正式或候補） */
+export function entriesOfMembers<T extends EventEntry>(entries: T[], members: Member[]): T[] {
   const ids = new Set(members.map((m) => m.id));
   return entries.filter((e) => ids.has(e.member_id));
 }
@@ -202,6 +202,56 @@ export function checkAddEntry(args: {
   if (memberEntries.length >= settings.max_events_per_member) {
     return `${member.name} 已報名 ${memberEntries.length} 項，每人最多 ${settings.max_events_per_member} 項`;
   }
+  return null;
+}
+
+// ---------------------------------------------------------------------
+// 候補人員名單：與 place_reserve() 同規則
+// ---------------------------------------------------------------------
+
+/** 某項目的候補，依順位排列（索引 0 = 候補 1）；傳入的需為同一隊的候補 */
+export function reservesOf(teamReserves: EventReserve[], eventId: string): EventReserve[] {
+  return teamReserves.filter((r) => r.event_id === eventId).sort((a, b) => a.sort_order - b.sort_order);
+}
+
+/**
+ * 把隊員排到候補第 position 位（1 起算；null 或超過人數 = 最後），回傳該隊更新後的候補名單
+ * 已在名單中 = 調整順序；中間不留空位
+ */
+export function insertReserve(
+  teamReserves: EventReserve[],
+  eventId: string,
+  memberId: string,
+  position: number | null,
+): EventReserve[] {
+  const ids = reservesOf(teamReserves, eventId)
+    .map((r) => r.member_id)
+    .filter((id) => id !== memberId);
+  const at = Math.min(Math.max(position ?? ids.length + 1, 1), ids.length + 1) - 1;
+  ids.splice(at, 0, memberId);
+  return [
+    ...teamReserves.filter((r) => r.event_id !== eventId),
+    ...ids.map((member_id, i) => ({ event_id: eventId, member_id, sort_order: i + 1 })),
+  ];
+}
+
+/** 排入候補（或調整順序）前的檢查；候補不計入每人項目數，已在名單中的人不受上限影響 */
+export function checkPlaceReserve(args: {
+  settings: Settings;
+  event: SportEvent;
+  member: Pick<Member, 'id'>;
+  /** 該隊目前所有候補 */
+  teamReserves: EventReserve[];
+  isAdmin: boolean;
+}): string | null {
+  const { settings, event, member, teamReserves, isAdmin } = args;
+  const closed = checkWritable(settings, isAdmin);
+  if (closed) return closed;
+  if (isCompanyEvent(event)) return `「${event.name}」改以公司為單位組隊，請至「我的公司」報名`;
+  const list = reservesOf(teamReserves, event.id);
+  if (list.some((r) => r.member_id === member.id)) return null;
+  if (event.max_reserve === 0) return `「${event.name}」不開放候補`;
+  if (list.length >= event.max_reserve) return `「${event.name}」候補最多 ${event.max_reserve} 人`;
   return null;
 }
 

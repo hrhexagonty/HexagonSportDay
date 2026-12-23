@@ -2591,6 +2591,14 @@ textarea {
   box-shadow: none;
   background: var(--err-bg);
 }
+/* 有候補區的項目：正式名額已滿時只淡化正式名單，候補區仍可排入 */
+.entry-zone.has-reserve.is-blocked {
+  opacity: 1;
+}
+.entry-zone.has-reserve.is-blocked > .entry-zone-head,
+.entry-zone.has-reserve.is-blocked > .entry-zone-body {
+  opacity: 0.5;
+}
 .entry-zone.is-clickable {
   cursor: pointer;
 }
@@ -2598,6 +2606,107 @@ textarea {
   border-color: var(--lime);
   background: var(--lime-08);
 }
+
+/* 候補人員名單：項目框下方的收合區，展開後才接受拖放 */
+.reserve {
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.02);
+  cursor: default;
+  transition:
+    border-color 0.2s var(--ease),
+    background 0.2s var(--ease);
+}
+.reserve-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.6rem 0.9rem;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.reserve-toggle:hover {
+  color: var(--text);
+}
+.reserve-toggle:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+.reserve-count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-weight: 400;
+  white-space: nowrap;
+}
+.reserve-count b {
+  color: var(--text);
+}
+.reserve-caret {
+  transition: transform 0.2s var(--ease);
+}
+.reserve.is-open .reserve-caret {
+  transform: rotate(180deg);
+}
+.reserve-body {
+  padding: 0 0.6rem 0.6rem;
+}
+.reserve-hint {
+  margin: 0 0.3rem 0.5rem;
+}
+.reserve-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.reserve-slot {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 0.9rem;
+}
+.reserve-no {
+  position: absolute;
+  top: 0.3rem;
+  left: 0.4rem;
+  z-index: 1;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.reserve.is-target {
+  border-color: var(--lime-40);
+}
+.reserve.is-over {
+  border-color: var(--lime);
+  background: var(--lime-08);
+}
+.reserve.is-blocked.is-over {
+  border-color: var(--err);
+  background: var(--err-bg);
+}
+.reserve:not(.is-blocked) .reserve-slot.is-over {
+  border-color: var(--lime);
+  background: var(--lime-08);
+}
+.reserve.is-clickable {
+  cursor: pointer;
+}
+.reserve.is-clickable.is-target:hover {
+  border-color: var(--lime);
+}
+
 .entry-selbar {
   position: sticky;
   bottom: 1rem;
@@ -2697,6 +2806,12 @@ textarea {
   font-weight: 700;
   line-height: 1.05rem;
   text-align: center;
+}
+.figure-badge-reserve {
+  border: 1px solid var(--lime-40);
+  background: var(--shell);
+  color: var(--lime);
+  line-height: calc(1.05rem - 2px);
 }
 .figure-x {
   position: absolute;

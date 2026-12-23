@@ -120,6 +120,8 @@ export interface SportEvent {
   min_per_team: number;
   max_per_team: number;
   min_female: number;
+  /** 每隊候補人數上限（0 = 不開放候補） */
+  max_reserve: number;
   sort_order: number;
   /** 競賽規則說明（純文字，保留換行） */
   rules: string;
@@ -179,6 +181,14 @@ export interface EventEntry {
   member_id: string;
 }
 
+/** 項目候補（event_reserves 表）：同隊同項目依 sort_order 排列為候補 1、候補 2…；同一項目不會同時是正式與候補 */
+export interface EventReserve {
+  event_id: string;
+  member_id: string;
+  /** 只代表先後，數字可能不連續；顯示順位請用 rules.ts 的 reservesOf 排序後的索引 */
+  sort_order: number;
+}
+
 // ---- 表單輸入型別 ----
 export type OrgInput = Pick<Organization, 'name' | 'contact_name' | 'contact_phone'>;
 export type TeamInput = Pick<Team, 'name' | 'captain_name' | 'captain_phone'>;
@@ -189,5 +199,5 @@ export type VendorInput = Pick<Vendor, 'name' | 'account_limit'>;
 export type OrgAddressInput = Omit<OrgAddress, 'org_id' | 'updated_at'>;
 export type EventInput = Pick<
   SportEvent,
-  'name' | 'description' | 'min_per_team' | 'max_per_team' | 'min_female' | 'rules' | 'video_url'
+  'name' | 'description' | 'min_per_team' | 'max_per_team' | 'min_female' | 'max_reserve' | 'rules' | 'video_url'
 >;

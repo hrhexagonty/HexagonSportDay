@@ -4,6 +4,7 @@ import { normalizeInviteCode } from '../inviteCode';
 import { cleanAddressInput, validateAddressInput } from '../orgAddress';
 import type {
   EventEntry,
+  EventReserve,
   GuidePage,
   Member,
   MemberPrivate,
@@ -40,6 +41,7 @@ function translateError(error: PostgrestError): string {
   if (error.code === '23514' && text.includes('video_url')) return '影片連結需以 http:// 或 https:// 開頭';
   if (error.code === '23514' && text.includes('vendors_name')) return '請輸入廠商名稱';
   if (error.code === '23514' && text.includes('account_limit')) return '帳號數需為 0 以上的整數';
+  if (error.code === '23514' && text.includes('max_reserve')) return '候補上限需為 0 以上的整數';
   if (error.code === '23514' && text.includes('guide_pages_content')) return '內容太大，請減少或縮小圖片';
   if (error.code === '23514' && text.includes('shuttle_bus_count')) return '需要幾台車請填 1–99 的整數';
   if (error.code === '23514' && text.includes('org_addresses') && text.includes('_phone_check'))
@@ -508,6 +510,28 @@ export function createSupabaseApi(url: string, key: string): DataApi {
 
     async removeEntry(eventId, memberId) {
       await run(sb.from('event_entries').delete().eq('event_id', eventId).eq('member_id', memberId));
+    },
+
+    async listReserves(filter) {
+      const rows = await fetchAll<EventReserve>((from, to) => {
+        let q = sb
+          .from('event_reserves')
+          .select('event_id, member_id, sort_order, members!inner(team_id)')
+          .order('event_id')
+          .order('member_id');
+        if (filter?.teamId) q = q.eq('members.team_id', filter.teamId);
+        return q.range(from, to);
+      });
+      return rows.map((r): EventReserve => ({ event_id: r.event_id, member_id: r.member_id, sort_order: r.sort_order }));
+    },
+
+    async placeReserve(eventId, memberId, position) {
+      // 只能經由 RPC 寫入：上限、順序重排與移出正式名單在同一個交易完成
+      await run(sb.rpc('place_reserve', { p_event_id: eventId, p_member_id: memberId, p_position: position }));
+    },
+
+    async removeReserve(eventId, memberId) {
+      await run(sb.from('event_reserves').delete().eq('event_id', eventId).eq('member_id', memberId));
     },
   };
 }

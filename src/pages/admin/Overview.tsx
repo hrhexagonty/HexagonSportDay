@@ -5,6 +5,7 @@ import {
   entriesOfMembers,
   evaluateTeam,
   isMergedTeam,
+  reservesOf,
   teamEvents,
   teamSizeLabel,
   type StatusLevel,
@@ -14,7 +15,7 @@ import { CATEGORY_LABEL } from '../../lib/types';
 import type { AdminData } from './types';
 
 export default function Overview({ data }: { data: AdminData }) {
-  const { settings, events, orgs, teams, members, entries } = data;
+  const { settings, events, orgs, teams, members, entries, reserves } = data;
   const [search, setSearch] = useState('');
   const [level, setLevel] = useState<'all' | StatusLevel>('all');
   // 健力比賽改以公司為單位報名（尚未開放），總覽只列隊伍報名項目
@@ -30,10 +31,11 @@ export default function Overview({ data }: { data: AdminData }) {
           team: t,
           orgName: t.org_ids.length ? t.org_ids.map((id) => orgName.get(id) ?? '—').join('、') : '未分配',
           status: evaluateTeam(settings, events, tm, entriesOfMembers(entries, tm)),
+          reserves: entriesOfMembers(reserves, tm),
         };
       })
       .sort((a, b) => a.orgName.localeCompare(b.orgName, 'zh-TW') || a.team.name.localeCompare(b.team.name, 'zh-TW'));
-  }, [settings, events, orgs, teams, members, entries]);
+  }, [settings, events, orgs, teams, members, entries, reserves]);
 
   const mergedCount = teams.filter(isMergedTeam).length;
   const unassigned = teams.filter((t) => t.org_ids.length === 0).length;
@@ -97,6 +99,7 @@ export default function Overview({ data }: { data: AdminData }) {
             <tbody>
               {sortedEvents.map((ev) => {
                 const total = entries.filter((e) => e.event_id === ev.id).length;
+                const waiting = reserves.filter((r) => r.event_id === ev.id).length;
                 const done = rows.filter((r) => r.status.events.find((s) => s.event.id === ev.id)?.level === 'complete').length;
                 return (
                   <tr key={ev.id}>
@@ -109,8 +112,11 @@ export default function Overview({ data }: { data: AdminData }) {
                     <td className="muted">
                       {teamSizeLabel(ev)}
                       {ev.min_female > 0 && `，女 ≥ ${ev.min_female}`}
+                      {ev.max_reserve > 0 && `，候補最多 ${ev.max_reserve} 人`}
                     </td>
-                    <td>{total} 人</td>
+                    <td>
+                      {total} 人{waiting > 0 && <span className="muted small">（另有候補 {waiting} 人）</span>}
+                    </td>
                     <td>
                       {done} / {teams.length}
                     </td>
@@ -149,7 +155,7 @@ export default function Overview({ data }: { data: AdminData }) {
               </tr>
             </thead>
             <tbody>
-              {shown.map(({ team, orgName, status }) => (
+              {shown.map(({ team, orgName, status, reserves: waiting }) => (
                 <tr key={team.id}>
                   <td>
                     <b>{team.name}</b>
@@ -159,6 +165,9 @@ export default function Overview({ data }: { data: AdminData }) {
                   {status.events.map((s) => (
                     <td key={s.event.id} className={`cell-${s.level}`} title={s.issues.map((i) => i.message).join('\n')}>
                       {s.entries.length}/{s.event.max_per_team}
+                      {reservesOf(waiting, s.event.id).length > 0 && (
+                        <div className="muted small nowrap">候補 {reservesOf(waiting, s.event.id).length}</div>
+                      )}
                     </td>
                   ))}
                   <td>

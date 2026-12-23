@@ -118,19 +118,20 @@ export default function TeamPage() {
   const [tab, setTab] = useState<'members' | 'events'>('members');
 
   const q = useAsync(async () => {
-    const [settings, events, team, members, entries, orgNames] = await Promise.all([
+    const [settings, events, team, members, entries, reserves, orgNames] = await Promise.all([
       api.getSettings(),
       api.listEvents(),
       api.getTeam(teamId),
       api.listMembers({ teamId }),
       api.listEntries({ teamId }),
+      api.listReserves({ teamId }),
       api.listOrgNames(),
     ]);
-    return { settings, events, team, members, entries, orgNames: new Map(orgNames.map((o) => [o.id, o.name])) };
+    return { settings, events, team, members, entries, reserves, orgNames: new Map(orgNames.map((o) => [o.id, o.name])) };
   }, [teamId]);
 
   if (!q.data) return q.error ? <ErrorBox message={q.error} onRetry={q.reload} /> : <Loading />;
-  const { settings, events, team, members, entries, orgNames } = q.data;
+  const { settings, events, team, members, entries, reserves, orgNames } = q.data;
   if (!team) return <EmptyState title="找不到隊伍">隊伍可能已被刪除，或您沒有檢視權限。</EmptyState>;
 
   // 自己在這隊代表的公司（以哪家公司的邀請碼加入）；管理員為 null
@@ -141,6 +142,7 @@ export default function TeamPage() {
     team,
     members,
     entries,
+    reserves,
     status: evaluateTeam(settings, events, members, entries),
     orgNames,
     merged: isMergedTeam(team),

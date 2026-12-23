@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkAddEntry,
+  checkPlaceReserve,
   checkAddMembers,
   checkAddSquadMember,
   checkSubmitSquad,
@@ -9,8 +10,10 @@ import {
   evaluateTeam,
   isMergedTeam,
   registrationOpen,
+  insertReserve,
+  reservesOf,
 } from './rules';
-import type { EventEntry, Gender, Member, OrgSquad, Settings, SportEvent } from './types';
+import type { EventEntry, EventReserve, Gender, Member, OrgSquad, Settings, SportEvent } from './types';
 
 const settings: Settings = {
   event_title: '測試運動會',
@@ -32,6 +35,7 @@ const relay: SportEvent = {
   min_per_team: 3,
   max_per_team: 3,
   min_female: 1,
+  max_reserve: 2,
   sort_order: 1,
   rules: '',
   video_url: '',
@@ -189,5 +193,52 @@ describe('公司組隊（健力）', () => {
     expect(checkAddSquadMember({ ...base, squad: squad('s3', [], true), eventSquads: [] })).toContain('取消送出');
     expect(checkAddSquadMember({ ...base, squad: squad('s4', ['b', 'c', 'd', 'e']), eventSquads: [] })).toContain('最多 4 人');
     expect(checkAddSquadMember({ ...base, squad: s1, eventSquads: [s1] })).toBeNull();
+  });
+});
+
+describe('候補人員名單', () => {
+  const waiting = (ids: string[], eventId = 'fun1'): EventReserve[] =>
+    ids.map((member_id, i) => ({ event_id: eventId, member_id, sort_order: i + 1 }));
+  const names = (list: EventReserve[], eventId = 'fun1') => reservesOf(list, eventId).map((r) => r.member_id);
+
+  it('依 sort_order 排列順位，數字不連續也沒關係', () => {
+    const list: EventReserve[] = [
+      { event_id: 'fun1', member_id: 'c', sort_order: 7 },
+      { event_id: 'fun1', member_id: 'a', sort_order: 1 },
+      { event_id: 'opt', member_id: 'x', sort_order: 1 },
+      { event_id: 'fun1', member_id: 'b', sort_order: 3 },
+    ];
+    expect(names(list)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('預設排最後；可插入指定順位；超過人數接在最後，不留空位', () => {
+    const base = waiting(['a', 'b']);
+    expect(names(insertReserve(base, 'fun1', 'c', null))).toEqual(['a', 'b', 'c']);
+    expect(names(insertReserve(base, 'fun1', 'c', 1))).toEqual(['c', 'a', 'b']);
+    expect(names(insertReserve(base, 'fun1', 'c', 9))).toEqual(['a', 'b', 'c']);
+    expect(insertReserve([], 'fun1', 'a', 5)).toEqual(waiting(['a']));
+  });
+
+  it('已在名單中的人往前、往後移動都是「移到第 N 位」，其他項目不受影響', () => {
+    const base = [...waiting(['a', 'b', 'c', 'd']), ...waiting(['x'], 'opt')];
+    expect(names(insertReserve(base, 'fun1', 'd', 2))).toEqual(['a', 'd', 'b', 'c']);
+    const moved = insertReserve(base, 'fun1', 'a', 3);
+    expect(names(moved)).toEqual(['b', 'c', 'a', 'd']);
+    expect(names(moved, 'opt')).toEqual(['x']);
+  });
+
+  it('候補上限：額滿不可再加入，但已在名單中的人可調整順序；0 = 不開放', () => {
+    const args = { settings, event: relay, member: { id: 'c' }, isAdmin: false };
+    expect(checkPlaceReserve({ ...args, teamReserves: waiting(['a']) })).toBeNull();
+    expect(checkPlaceReserve({ ...args, teamReserves: waiting(['a', 'b']) })).toContain('候補最多 2 人');
+    expect(checkPlaceReserve({ ...args, teamReserves: waiting(['a', 'b', 'c']) })).toBeNull();
+    expect(checkPlaceReserve({ ...args, event: { ...relay, max_reserve: 0 }, teamReserves: [] })).toContain('不開放候補');
+    expect(checkPlaceReserve({ ...args, event: { ...relay, category: 'powerlifting' }, teamReserves: [] })).toContain('以公司為單位');
+  });
+
+  it('截止後只有管理員能調整候補', () => {
+    const args = { settings: { ...settings, registration_open: false }, event: relay, member: { id: 'c' }, teamReserves: [] };
+    expect(checkPlaceReserve({ ...args, isAdmin: false })).toContain('截止');
+    expect(checkPlaceReserve({ ...args, isAdmin: true })).toBeNull();
   });
 });

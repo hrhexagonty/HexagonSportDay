@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 專案概要
 
-大型運動會（約 24 隊、900 人）報名平台：管理員預先建立公司與隊伍，並以拖曳把公司放到隊伍底下（一隊有多家公司 = 聯隊；一家公司可加入多隊）；各隊窗口在前台「輸入邀請碼 → 確認隊伍 → 設定信箱密碼」註冊後，填寫隊員（含身分證等個資），並以拖曳人偶為 4 項趣味競賽（同心鼓顛球、四關障礙接力、嗨ROX競賽、毛毛蟲大隊接力）安排選手；健力比賽改在「我的公司」以公司為單位組隊（每隊 10 人、女性下限依項目設定）；「我的公司」也填寫接駁車（需要幾台車、接送地址、車長姓名 / 電話）與樣衣寄送（地址可選同上、收件人姓名 / 電話）。前台另有「競賽規則」頁（規則文字 + 示範影片連結，由管理員於後台編輯）。另有「委外廠商」角色：以廠商邀請碼註冊，唯讀檢視後台大部分資料（個資隱碼），可編輯活動設定（含活動指南）與競賽項目設定。登入後導覽列有「活動指南 ▾」下拉選單：場地配置、當天活動流程、隊服顏色對照、餐食內容、交通規劃（後台「活動設定」以所見即所得 / HTML 原始碼編輯器撰寫，可貼圖片與影片連結）。
+大型運動會（約 24 隊、900 人）報名平台：管理員預先建立公司與隊伍，並以拖曳把公司放到隊伍底下（一隊有多家公司 = 聯隊；一家公司可加入多隊）；各隊窗口在前台「輸入邀請碼 → 確認隊伍 → 設定信箱密碼」註冊後，填寫隊員（含身分證等個資），並以拖曳人偶為 4 項趣味競賽（同心鼓顛球、四關障礙接力、嗨ROX競賽、毛毛蟲大隊接力）安排正式選手與有順位的候補人員；健力比賽改在「我的公司」以公司為單位組隊（每隊 10 人、女性下限依項目設定）；「我的公司」也填寫接駁車（需要幾台車、接送地址、車長姓名 / 電話）與樣衣寄送（地址可選同上、收件人姓名 / 電話）。前台另有「競賽規則」頁（規則文字 + 示範影片連結，由管理員於後台編輯）。另有「委外廠商」角色：以廠商邀請碼註冊，唯讀檢視後台大部分資料（個資隱碼），可編輯活動設定（含活動指南）與競賽項目設定。登入後導覽列有「活動指南 ▾」下拉選單：場地配置、當天活動流程、隊服顏色對照、餐食內容、交通規劃（後台「活動設定」以所見即所得 / HTML 原始碼編輯器撰寫，可貼圖片與影片連結）。
 技術：Vite + React 19 + TypeScript（前端，部署 GitHub Pages）＋ Supabase（Postgres / Auth / RLS）。
 
 ## 常用指令
@@ -29,7 +29,7 @@ npm run build                                # typecheck + vite build → dist/
 - 頁面一律透過 `src/lib/api/index.ts` 匯出的 `api`（`DataApi`，定義於 `src/lib/api/types.ts`）讀寫資料，**不要在頁面直接呼叫 supabase-js**。
 - 有設定 `VITE_SUPABASE_URL` + `VITE_SUPABASE_PUBLISHABLE_KEY` → `supabase.ts`；否則 → `demo.ts`（展示模式，localStorage，key 含版本號，資料結構變更時要升版）。
 - `demo.ts` 必須模擬 Supabase 端的 RLS 可見範圍與 DB trigger 限制，兩種模式行為才會一致；新增 `DataApi` 方法時兩邊都要實作。展示資料的邀請碼為「公司前綴 + 隊伍編號」（例如 `TECH03`），委外廠商邀請碼為 `VENDOR01`（展示帳號 `vendor@demo.local`）。
-- 需要多表同交易寫入或跨權限讀取的操作走 RPC（`create_team`、`set_team_orgs`、`add_members`、`update_member`、`purge_private_data`、`join_team`、`join_vendor`、`lookup_invite`、`my_teams`、`my_vendor`、`org_names`、`org_roster`、`member_diets`、`vendor_teams`、`vendor_member_private`），不要在前端拆成多次寫入。`lookup_team_invite` 已由 `lookup_invite` 取代，2026-11-26 起撤銷執行權（函式本體保留）。
+- 需要多表同交易寫入或跨權限讀取的操作走 RPC（`create_team`、`set_team_orgs`、`add_members`、`update_member`、`purge_private_data`、`place_reserve`、`join_team`、`join_vendor`、`lookup_invite`、`my_teams`、`my_vendor`、`org_names`、`org_roster`、`member_diets`、`vendor_teams`、`vendor_member_private`），不要在前端拆成多次寫入。`lookup_team_invite` 已由 `lookup_invite` 取代，2026-11-26 起撤銷執行權（函式本體保留）。
 - `supabase.ts` 在 `getSession` 時記住是否為委外廠商（`vendorSession`）：廠商的 `listTeams` / `getTeam` / `listMembers` 改走隱碼 RPC。登入後的頁面都在 `AuthProvider` 讀完 session 後才載入，因此可依賴這個狀態。
 - Supabase 單次查詢上限 1000 筆，名單 / 報名紀錄用 `supabase.ts` 的 `fetchAll` 分頁抓取。
 
@@ -54,6 +54,10 @@ npm run build                                # typecheck + vite build → dist/
   - 前端：`/admin` 路由守衛為 `staff`（管理員或廠商）；廠商只顯示「填報總覽、隊伍配置、健力報名、接駁與樣衣、活動設定、競賽項目設定」分頁，`AdminData.readOnly = true` 時隊伍配置、健力報名、接駁與樣衣隱藏所有編輯操作；隊伍頁 `TeamPageData.isVendor` 時 `editable = false`。
 - 窗口可改隊長資料，隊名與 `contact_limit` 只有管理員能改（`teams_before_update` trigger）；刪除隊伍限管理員。
 - `event_entries` 不存 team_id，隊伍經由 member 推得；聯隊內任一公司都可為全隊安排選手。
+- **候補人員名單**（`event_reserves`：`event_id`、`member_id`、`sort_order`）：每隊每項的候補，人數上限為 `events.max_reserve`（0 = 不開放；預設同心鼓、毛毛蟲 10 人，四關、嗨ROX 15 人，後台「競賽項目設定」可改）。與 `event_entries` 分開存放，因此正式名單的人數上下限、檢核、統計都不含候補。
+  - 排入與調整順位一律走 `place_reserve(項目, 隊員, 第幾位)`（null = 最後），直接 insert / update 已撤銷；移出可直接 delete。`sort_order` 可能不連續，**順位 = 依 `sort_order` 排序後的第幾個**（`rules.ts` 的 `reservesOf`），不要直接顯示 `sort_order`。
+  - 同一項目一個人只能是正式或候補：排入候補會刪除同項目的正式報名，加入正式會刪除同項目的候補（`event_entries_after_insert`）。候補不計入「每人最多 N 項」，遞補為正式時才檢查；正式選手退出不會自動遞補，由窗口自行拖曳。
+  - 可見與編輯範圍同 `event_entries`（該隊窗口與管理員可寫、委外廠商唯讀、截止後只有管理員能改）。
 - 公司組隊：該公司**任一隊**的窗口（`is_org_contact`）都能看同仁名單 `org_roster()`（跨分隊，只有姓名 / 性別 / 分隊，不含個資）並管理該公司的隊伍；可組多隊。只能選同公司同仁、不超過人數上限；送出時檢查人數與女性下限；已送出的隊伍不能加減人、刪除，也不能刪除其中的隊員（需先取消送出）；管理員不受此限。截止後只有管理員能異動。
 - **接駁與樣衣寄送**（`org_addresses`）：該公司任一隊的窗口（`is_org_contact`）與管理員可讀寫（upsert），同公司窗口共用一份；委外廠商唯讀（含完整電話）；不開放刪除（刪除公司時 cascade）。截止後只有管理員能改（`guard_registration_open`），後台「接駁與樣衣」分頁（`src/pages/admin/Addresses.tsx`）可代填。`sample_same = true` 時 `sample_address` 一律存 null，顯示與匯出用 `orgAddress.ts` 的 `sampleAddressOf` 取接駁車接送地址。七個欄位未填只標示「待填寫 N 項」（`missingAddressFields`），不阻擋任何操作。「需要幾台車」只能輸入數字：輸入框用 `inputMode="numeric"` + `orgAddress.ts` 的 `digitsOnly`（全形轉半形、去除非數字、最多 2 位），不用 `type="number"`；後台統計接駁車合計台數。車長、樣衣收件人的姓名與電話屬於個資，`purge_private_data()` 一併清除（地址保留）。畫面用詞統一為「樣衣」。
 - `events` 為資料驅動，程式不應寫死特定項目；`category` 除了標示，只決定報名方式：`powerlifting` 以公司組隊（`rules.ts` 的 `isCompanyEvent` / `companyEvents()`，DB 端為 `org_squads_before_write`），其餘以隊伍報名（`teamEvents()`）。公司組隊項目不可寫入 `event_entries`，也不計入「每人最多 N 項」；改版前留下的健力 `event_entries` 未刪除，只是不顯示、不計入。`events.rules`（純文字）、`events.video_url`（只接受 http/https）由管理員編輯。
@@ -78,11 +82,12 @@ npm run build                                # typecheck + vite build → dist/
 | 已綁定身分才能讀活動指南、公司名稱 | `is_participant()`、`guide_pages_read`、`org_names()` | `demo.ts` 的 `requireParticipant`、`/guide` 路由守衛 `member`、導覽列 `GuideMenu` 顯示條件 |
 | 身分證重複訊息不透露證號 | `add_members`、`update_member` | `supabase.ts` 的 `translateError`、`demo.ts` |
 | 活動指南 iframe 白名單 | — | `richText.ts` 的 `EMBED_PATTERNS`、`vite.config.ts` CSP 的 `frame-src` |
+| 候補人員：上限 `max_reserve`（0 = 不開放、額滿後仍可調整順位）、健力不適用、插入順位、與正式報名互斥、截止鎖定 | `place_reserve`、`event_entries_after_insert`、`guard_registration_open` | `rules.ts` 的 `checkPlaceReserve`、`insertReserve`、`reservesOf`、`demo.ts` 的 `placeReserve` / `addEntry` |
 | 人數 / 女性下限（「未完成」，不阻擋寫入） | — | `rules.ts` 的 `evaluate*` |
 | 邀請碼查詢節流（同一 IP 15 分鐘查錯 20 次暫停） | `lookup_invite`、`invite_lookup_failures` | —（前端只顯示訊息，展示模式不模擬） |
 
 另外需同步的重複資料：比賽項目初始資料（migration 尾端 ↔ `src/lib/api/demoSeed.ts` 的 `DEMO_EVENTS`）、資料表欄位（migration ↔ `src/lib/types.ts`）。
-`20261117000000_init.sql` 已於 2026-11-17 以 Supabase SQL Editor 套用到正式專案（ref `sxonocgtoupelrdolumj`），**不可再修改**；`20261118000000_team_login.sql`（改為以隊伍登入）已於 2026-11-18 套用；`20261119000000_invite_first.sql`（先輸入邀請碼）已於 2026-11-18 套用；`20261120000000_company_squads.sql`（競賽規則欄位、公司組隊、`org_roster`）已於 2026-11-19 套用；`20261121000000_member_diets.sql`（聯隊其他公司可看用餐習慣）已於 2026-11-19 套用；`20261122000000_optional_member_fields.sql`（證號、生日、用餐改為選填）已於 2026-11-19 套用；`20261123000000_vendor_role.sql`（用餐新增「葷食不吃豬」、委外廠商角色）已於 2026-11-20 套用；`20261124000000_guide_pages.sql`（活動指南）已於 2026-11-20 套用；`20261125000000_security_hardening.sql`（資安強化）已於 2026-11-26 套用；`20261126000000_invite_throttle.sql`（邀請碼查詢節流）已於 2026-11-26 套用；`20261127000000_org_addresses.sql`（公司地址）已於 2026-11-27 套用；`20261128000000_org_address_contacts.sql`（車長、樣衣收件人）已於 2026-11-27 套用；`20261129000000_org_address_bus_count.sql`（需要幾台車）已於 2026-11-27 套用。已套用的 migration 不可再修改。前端依賴新 schema 時，SQL 套用並確認前不可推送。schema 變更請新增 `supabase/migrations/<timestamp>_<name>.sql`，先跑 `npx vitest run supabase/tests`，再請使用者於 SQL Editor 執行（此專案未使用 Supabase CLI 的 migration 紀錄；若日後改用 CLI，需先 `supabase migration repair --status applied 20261117000000`）。
+`20261117000000_init.sql` 已於 2026-11-17 以 Supabase SQL Editor 套用到正式專案（ref `sxonocgtoupelrdolumj`），**不可再修改**；`20261118000000_team_login.sql`（改為以隊伍登入）已於 2026-11-18 套用；`20261119000000_invite_first.sql`（先輸入邀請碼）已於 2026-11-18 套用；`20261120000000_company_squads.sql`（競賽規則欄位、公司組隊、`org_roster`）已於 2026-11-19 套用；`20261121000000_member_diets.sql`（聯隊其他公司可看用餐習慣）已於 2026-11-19 套用；`20261122000000_optional_member_fields.sql`（證號、生日、用餐改為選填）已於 2026-11-19 套用；`20261123000000_vendor_role.sql`（用餐新增「葷食不吃豬」、委外廠商角色）已於 2026-11-20 套用；`20261124000000_guide_pages.sql`（活動指南）已於 2026-11-20 套用；`20261125000000_security_hardening.sql`（資安強化）已於 2026-11-26 套用；`20261126000000_invite_throttle.sql`（邀請碼查詢節流）已於 2026-11-26 套用；`20261127000000_org_addresses.sql`（公司地址）已於 2026-11-27 套用；`20261128000000_org_address_contacts.sql`（車長、樣衣收件人）已於 2026-11-27 套用；`20261129000000_org_address_bus_count.sql`（需要幾台車）已於 2026-11-27 套用；`20261223000000_event_reserves.sql`（候補人員名單）已於 2026-12-23 套用。已套用的 migration 不可再修改。前端依賴新 schema 時，SQL 套用並確認前不可推送。schema 變更請新增 `supabase/migrations/<timestamp>_<name>.sql`，先跑 `npx vitest run supabase/tests`，再請使用者於 SQL Editor 執行（此專案未使用 Supabase CLI 的 migration 紀錄；若日後改用 CLI，需先 `supabase migration repair --status applied 20261117000000`）。
 
 ### 環境
 - 本機 `.env.local`（不提交）已指向**正式** Supabase：`npm run dev` 的操作會寫入正式資料庫。測試請用 `npm run dev:demo`（`.claude/launch.json` 的 `dev-demo`，port 5174）。
@@ -110,7 +115,7 @@ npm run build                                # typecheck + vite build → dist/
 - **元件**：`StatusTag`（等寬字 + 脈動萊姆點）、`Eyebrow`（標題上方等寬小標，例如 `ADMIN CONSOLE`）、`BrandMark`，定義在 `src/components/ui.tsx`；內頁標題一律「Eyebrow + h1」。
 - **質感**：外殼背景的 60px 格線、光暈球（blur 120px）、15% 雜訊由 `Layout.tsx` 的 `ShellEffects` 提供；首頁才有大型頁尾（HEXAGON 浮水印 + CTA），內頁為精簡頁尾。
 - **中文排版**：斜體漸層（`.hero-title-accent`）只用在英文字；-0.06em 緊字距只用在大型展示字（hero、大數字），一般中文標題用 -0.03em。
-- 隊伍頁「項目報名」（`src/pages/team/EventsPanel.tsx`）：中央為隊員人偶（`--male` 藍 / `--female` 粉），項目框依排序放在上、左、右、下；拖曳到項目框 = 報名、項目框之間 = 換項目、拖回中央或按 × = 取消。觸控裝置以「點選人偶 → 點項目框」代替拖曳。操作先反映在畫面，全部完成後才 reload。下方「報名檢核」以男女分色進度條顯示隊伍人數與各項目人數。人偶、空白名額、男女圖例 / 進度條、檢核列是 `src/components/Figure.tsx` 的共用元件。
+- 隊伍頁「項目報名」（`src/pages/team/EventsPanel.tsx`）：中央為隊員人偶（`--male` 藍 / `--female` 粉），項目框依排序放在上、左、右、下；拖曳到項目框 = 報名、項目框之間 = 換項目、拖回中央或按 × = 取消。觸控裝置以「點選人偶 → 點項目框」代替拖曳。操作先反映在畫面，全部完成後才 reload。項目框下方為「候補人員名單」：**預設收合，收合時不接受拖放，展開後才能排入**；放在空位 = 排到最後，放在其他候補身上 = 插入該順位；候補區在項目框內，拖放與點擊事件都要 `stopPropagation`，以免同時觸發項目框的報名。隊員只有候補、沒有正式報名時，人偶小標顯示「候」。下方「報名檢核」以男女分色進度條顯示隊伍人數與各項目人數。人偶、空白名額、男女圖例 / 進度條、檢核列是 `src/components/Figure.tsx` 的共用元件。
 - 我的公司（`src/pages/Company.tsx`）：上方為「接駁車與樣衣寄送」卡片（`src/components/OrgAddressForm.tsx`：左右兩組「接駁車」「樣衣寄送」，窄螢幕上下排列；後台「接駁與樣衣」分頁的管理員代填共用同一個表單；以 `key={updated_at}` 掛載，存檔重新載入後顯示伺服器正規化後的值）；下方左側為公司同仁人偶（依分隊分組、可搜尋），右側為健力隊伍區塊（「組成健力隊伍」產生空白區塊）；拖曳 / 點選邏輯同項目報名。隊伍編號依 `created_at` 排序，與後台「健力報名」分頁一致。人偶與放置框不要宣告成元件內部的子元件（每次重繪會重新掛載、打斷拖曳），用 render 函式。
 - 首頁為 Hero（12 欄分割）→ 比賽項目（4 欄 Bento，資料驅動：趣味競賽各一張卡，健力為整列萊姆強調卡）→ 淺灰對比區（報名流程 + 個資說明）。窄於 1100px 時 Hero 改單欄（12 欄 × 大間距會撐出最小寬度）。
 - Hero 標題（活動名稱、Sport Day 年份）一律單行不換行，寬度不足時由 `Home.tsx` 的 `FitLine` 自動縮小字級。

@@ -19,6 +19,7 @@ export function Figure({
   member,
   title,
   badge,
+  badgeReserve = false,
   selected = false,
   dimmed = false,
   onSelect,
@@ -31,6 +32,8 @@ export function Figure({
   title: string;
   /** 右上角小標（例如已報項目數） */
   badge?: ReactNode;
+  /** 小標以外框樣式顯示（只有候補、沒有正式報名） */
+  badgeReserve?: boolean;
   selected?: boolean;
   dimmed?: boolean;
   onSelect?: () => void;
@@ -76,7 +79,7 @@ export function Figure({
     >
       <PersonIcon />
       <span className="figure-name">{member.name}</span>
-      {badge != null && <span className="figure-badge">{badge}</span>}
+      {badge != null && <span className={`figure-badge${badgeReserve ? ' figure-badge-reserve' : ''}`}>{badge}</span>}
       {onRemove && (
         <button
           type="button"

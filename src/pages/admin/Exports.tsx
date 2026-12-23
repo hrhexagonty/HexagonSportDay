@@ -2,13 +2,13 @@ import { useToast } from '../../components/Toast';
 import { api } from '../../lib/api';
 import { downloadCsv, type Cell } from '../../lib/csv';
 import { dateStamp, filePrefix } from '../../lib/format';
-import { sortEvents } from '../../lib/rules';
+import { entriesOfMembers, reservesOf, sortEvents } from '../../lib/rules';
 import { CATEGORY_LABEL, DIETS, DIET_LABEL, GENDER_LABEL, SHIRT_SIZES, type Member } from '../../lib/types';
 import type { AdminData } from './types';
 
 /** 產生各種匯出報表（含完整證號，僅管理員可下載） */
 function buildReports(data: AdminData) {
-  const { orgs, teams, members, entries, events } = data;
+  const { orgs, teams, members, entries, reserves, events } = data;
   const orgName = new Map(orgs.map((o) => [o.id, o.name]));
   const teamById = new Map(teams.map((t) => [t.id, t]));
   const memberById = new Map(members.map((m) => [m.id, m]));
@@ -27,9 +27,17 @@ function buildReports(data: AdminData) {
   // 保險需要證號與生日；尚未補齊的隊員仍列出（欄位留空）
   const insured = members.filter((m) => m.private?.national_id && m.private.birthday).length;
 
+  // 候補的順位以「隊 × 項目」計算
+  const waiting = sortedTeams.flatMap((t) => {
+    const mine = entriesOfMembers(reserves, members.filter((m) => m.team_id === t.id));
+    return sortEvents(events).flatMap((ev) => reservesOf(mine, ev.id).map((r, i) => ({ ...r, no: i + 1 })));
+  });
+
   const roster = (): Cell[][] => {
     const byMember = new Map<string, string[]>();
-    for (const e of entries) byMember.set(e.member_id, [...(byMember.get(e.member_id) ?? []), eventById.get(e.event_id)?.name ?? e.event_id]);
+    const add = (memberId: string, label: string) => byMember.set(memberId, [...(byMember.get(memberId) ?? []), label]);
+    for (const e of entries) add(e.member_id, eventById.get(e.event_id)?.name ?? e.event_id);
+    for (const r of waiting) add(r.member_id, `${eventById.get(r.event_id)?.name ?? r.event_id}（候補 ${r.no}）`);
     return [
       ['隊伍', '所屬公司', '姓名', '性別', '身分證字號', '生日', '手機', '衣服尺寸', '用餐習慣', '特殊需求', '報名項目'],
       ...sortedMembers.map((m) => [
@@ -54,17 +62,27 @@ function buildReports(data: AdminData) {
   ];
 
   const signups = (): Cell[][] => {
-    const rows = entries
-      .map((e) => ({ m: memberById.get(e.member_id), ev: eventById.get(e.event_id) }))
-      .filter((x): x is { m: Member; ev: NonNullable<typeof x.ev> } => !!x.m && !!x.ev)
+    // no = 0 為正式選手，1 起為候補順位；同一隊先列正式再依順位列候補
+    const rows = [...entries.map((e) => ({ ...e, no: 0 })), ...waiting]
+      .map((e) => ({ m: memberById.get(e.member_id), ev: eventById.get(e.event_id), no: e.no }))
+      .filter((x): x is { m: Member; ev: NonNullable<typeof x.ev>; no: number } => !!x.m && !!x.ev)
       .sort(
         (a, b) =>
           (eventOrder.get(a.ev.id) ?? 0) - (eventOrder.get(b.ev.id) ?? 0) ||
-          teamName(a.m.team_id).localeCompare(teamName(b.m.team_id), 'zh-TW'),
+          teamName(a.m.team_id).localeCompare(teamName(b.m.team_id), 'zh-TW') ||
+          a.no - b.no,
       );
     return [
-      ['項目', '類別', '隊伍', '所屬公司', '姓名', '性別'],
-      ...rows.map(({ m, ev }) => [ev.name, CATEGORY_LABEL[ev.category], teamName(m.team_id), company(m), m.name, GENDER_LABEL[m.gender]]),
+      ['項目', '類別', '隊伍', '所屬公司', '姓名', '性別', '正式 / 候補'],
+      ...rows.map(({ m, ev, no }) => [
+        ev.name,
+        CATEGORY_LABEL[ev.category],
+        teamName(m.team_id),
+        company(m),
+        m.name,
+        GENDER_LABEL[m.gender],
+        no === 0 ? '正式' : `候補 ${no}`,
+      ]),
     ];
   };
 
@@ -105,7 +123,7 @@ function buildReports(data: AdminData) {
   return [
     { key: 'roster', title: '隊員總名單', desc: '所有隊員完整資料（含身分證字號、生日、用餐與特殊需求）與報名項目。', count: `${members.length} 人`, build: roster, sensitive: true },
     { key: 'insurance', title: '保險名冊', desc: '姓名、身分證字號、生日，供投保活動保險使用；尚未補齊的隊員欄位留空。', count: `${insured} / ${members.length} 人已填`, build: insurance, sensitive: true },
-    { key: 'signups', title: '項目報名名單', desc: '依項目列出各隊選手，可直接用於檢錄。', count: `${entries.length} 筆`, build: signups, sensitive: false },
+    { key: 'signups', title: '項目報名名單', desc: '依項目列出各隊正式選手與候補（含順位），可直接用於檢錄。', count: `正式 ${entries.length} 筆 · 候補 ${waiting.length} 筆`, build: signups, sensitive: false },
     { key: 'meals', title: '用餐統計', desc: `各隊${DIETS.map((d) => DIET_LABEL[d]).join(' / ')}份數，供訂餐使用。`, count: `${teams.length} 隊`, build: meals, sensitive: false },
     { key: 'needs', title: '特殊需求名單', desc: '有填寫特殊需求（過敏、無障礙等）的隊員，供場地與餐點安排。', count: `${needs.length} 人`, build: specialNeeds, sensitive: true },
     { key: 'shirts', title: '衣服尺寸統計', desc: '各隊伍衣服尺寸數量，供製作隊服。', count: `${teams.length} 隊`, build: shirts, sensitive: false },

@@ -9,23 +9,25 @@ import {
   checkAddEntry,
   checkAddMembers,
   checkAddSquadMember,
+  checkPlaceReserve,
   checkSubmitSquad,
   checkWritable,
   entriesOfMembers,
+  insertReserve,
   isCompanyEvent,
 } from '../rules';
 import type { Member, MemberInput, Team } from '../types';
 import { createSeed, type DemoDb } from './demoSeed';
 import type { DataApi, InviteInfo } from './types';
 
-const STORAGE_KEY = 'hexagon-sportday-demo-v11';
+const STORAGE_KEY = 'hexagon-sportday-demo-v12';
 
 function load(): DemoDb {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DemoDb;
-      if (parsed.version === 11) return parsed;
+      if (parsed.version === 12) return parsed;
     }
   } catch {
     // localStorage 不可用或資料損毀時改用初始資料
@@ -195,6 +197,7 @@ export function createDemoApi(): DataApi {
   function removeMembers(predicate: (m: Member) => boolean) {
     const gone = new Set(db.members.filter(predicate).map((m) => m.id));
     db.entries = db.entries.filter((e) => !gone.has(e.member_id));
+    db.reserves = db.reserves.filter((r) => !gone.has(r.member_id));
     db.squads.forEach((s) => (s.member_ids = s.member_ids.filter((id) => !gone.has(id))));
     db.members = db.members.filter((m) => !gone.has(m.id));
   }
@@ -692,7 +695,9 @@ export function createDemoApi(): DataApi {
         isAdmin: isAdmin(),
       });
       if (msg) fail(msg);
-      db.entries.push({ ...entry });
+      db.entries.push({ event_id: entry.event_id, member_id: entry.member_id });
+      // 模擬 event_entries_after_insert：排進正式名單後移出同一項目的候補
+      db.reserves = db.reserves.filter((r) => !(r.event_id === entry.event_id && r.member_id === entry.member_id));
       commit();
     },
 
@@ -702,6 +707,40 @@ export function createDemoApi(): DataApi {
       if (!team || !canAccessTeam(team)) fail('找不到隊員或無權限');
       requireWritable();
       db.entries = db.entries.filter((e) => !(e.event_id === eventId && e.member_id === memberId));
+      commit();
+    },
+
+    async listReserves(filter) {
+      const visible = db.members.filter((m) => canSeeMember(m) && (!filter?.teamId || m.team_id === filter.teamId));
+      return copy(entriesOfMembers(db.reserves, visible));
+    },
+
+    // 模擬 place_reserve()
+    async placeReserve(eventId, memberId, position) {
+      const member = db.members.find((m) => m.id === memberId);
+      const team = member && teamOf(member);
+      if (!member || !team || !canAccessTeam(team)) return fail('找不到隊員或無權限');
+      const event = db.events.find((e) => e.id === eventId) ?? fail('找不到項目');
+      const teamReserves = entriesOfMembers(
+        db.reserves,
+        db.members.filter((m) => m.team_id === member.team_id),
+      );
+      const msg = checkPlaceReserve({ settings: db.settings, event, member, teamReserves, isAdmin: isAdmin() });
+      if (msg) fail(msg);
+      db.entries = db.entries.filter((e) => !(e.event_id === eventId && e.member_id === memberId));
+      db.reserves = [
+        ...db.reserves.filter((r) => !teamReserves.includes(r)),
+        ...insertReserve(teamReserves, eventId, memberId, position),
+      ];
+      commit();
+    },
+
+    async removeReserve(eventId, memberId) {
+      const member = db.members.find((m) => m.id === memberId);
+      const team = member && teamOf(member);
+      if (!team || !canAccessTeam(team)) fail('找不到隊員或無權限');
+      requireWritable();
+      db.reserves = db.reserves.filter((r) => !(r.event_id === eventId && r.member_id === memberId));
       commit();
     },
   };

@@ -1,5 +1,5 @@
 import type { TeamStatus } from '../../lib/rules';
-import type { EventEntry, Member, Settings, SportEvent, Team } from '../../lib/types';
+import type { EventEntry, EventReserve, Member, Settings, SportEvent, Team } from '../../lib/types';
 
 /** 隊伍頁各面板共用的資料 */
 export interface TeamPageData {
@@ -8,6 +8,8 @@ export interface TeamPageData {
   team: Team;
   members: Member[];
   entries: EventEntry[];
+  /** 各項目的候補名單 */
+  reserves: EventReserve[];
   status: TeamStatus;
   /** 公司 id → 名稱 */
   orgNames: Map<string, string>;

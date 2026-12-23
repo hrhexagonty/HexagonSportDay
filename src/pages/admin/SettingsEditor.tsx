@@ -111,6 +111,7 @@ function EventRow({ event, onChanged }: { event: SportEvent; onChanged: () => vo
     min: String(event.min_per_team),
     max: String(event.max_per_team),
     female: String(event.min_female),
+    reserve: String(event.max_reserve),
     rules: event.rules,
     video: event.video_url,
   });
@@ -120,6 +121,7 @@ function EventRow({ event, onChanged }: { event: SportEvent; onChanged: () => vo
     Number(f.min) !== event.min_per_team ||
     Number(f.max) !== event.max_per_team ||
     Number(f.female) !== event.min_female ||
+    Number(f.reserve) !== event.max_reserve ||
     f.rules !== event.rules ||
     f.video !== event.video_url;
 
@@ -143,6 +145,7 @@ function EventRow({ event, onChanged }: { event: SportEvent; onChanged: () => vo
         min_per_team: min,
         max_per_team: max,
         min_female: Number(f.female),
+        max_reserve: Number(f.reserve),
         rules: f.rules.trim(),
         video_url: video,
       });
@@ -176,7 +179,13 @@ function EventRow({ event, onChanged }: { event: SportEvent; onChanged: () => vo
         <Field label="女性至少">
           <input type="number" min={0} value={f.female} onChange={(e) => setF({ ...f, female: e.target.value })} />
         </Field>
-        {isCompanyEvent(event) && <span className="muted small">以公司為單位組隊：「每隊」指每支公司隊伍</span>}
+        {isCompanyEvent(event) ? (
+          <span className="muted small">以公司為單位組隊：「每隊」指每支公司隊伍</span>
+        ) : (
+          <Field label="候補上限">
+            <input type="number" min={0} value={f.reserve} onChange={(e) => setF({ ...f, reserve: e.target.value })} />
+          </Field>
+        )}
       </div>
       <div className="event-row-rules">
         <Field label="競賽規則" hint="顯示於前台「競賽規則」，保留換行">
@@ -224,7 +233,7 @@ export function EventsEditor({ data, onChanged }: { data: AdminData; onChanged: 
         <div>
           <h2>比賽項目、競賽規則與示範影片</h2>
           <p className="muted small">
-            每隊下限 = 上限 代表固定人數；下限為 0 代表選填項目。修改後所有隊伍的檢核結果會立即更新；競賽規則與示範影片會顯示在前台「競賽規則」。
+            每隊下限 = 上限 代表固定人數；下限為 0 代表選填項目；候補上限為 0 代表不開放候補。修改後所有隊伍的檢核結果會立即更新；競賽規則與示範影片會顯示在前台「競賽規則」。
           </p>
         </div>
         {sortEvents(data.events).map((ev) => (

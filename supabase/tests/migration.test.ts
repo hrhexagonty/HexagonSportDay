@@ -1033,3 +1033,115 @@ describe('接駁車台數', () => {
     await as(U.admin, 'update settings set registration_open = true where id = 1');
   });
 });
+
+describe('候補人員名單', () => {
+  const place = async (user: string, eventId: string, name: string, position: number | null = null) =>
+    as(user, 'select place_reserve($1, $2, $3)', [eventId, await memberId(name), position]);
+  const join1 = async (user: string, eventId: string, name: string) =>
+    as(user, 'insert into event_entries (event_id, member_id) values ($1, $2)', [eventId, await memberId(name)]);
+  const remove = async (user: string, eventId: string, name: string) =>
+    as(user, 'delete from event_reserves where event_id = $1 and member_id = $2', [eventId, await memberId(name)]);
+  /** 該隊該項目的候補（依順序） */
+  const listOf = async (eventId: string, teamId: string, user = U.admin) =>
+    (
+      await as<{ name: string }>(
+        user,
+        `select m.name from event_reserves r join members m on m.id = r.member_id
+          where r.event_id = $1 and m.team_id = $2 order by r.sort_order`,
+        [eventId, teamId],
+      )
+    ).rows.map((r) => r.name);
+  const isRegular = async (eventId: string, name: string) =>
+    (await db.query('select 1 from event_entries where event_id = $1 and member_id = $2', [eventId, await memberId(name)])).rows
+      .length === 1;
+
+  beforeAll(async () => {
+    await as(U.admin, 'update settings set registration_open = true where id = 1');
+  });
+
+  it('各項目預設候補上限：同心鼓 10、四關障礙 15、嗨ROX 15、毛毛蟲 10，健力不開放', async () => {
+    const r = await asAnon<{ id: string; n: number }>('select id, max_reserve n from events order by sort_order');
+    expect(r.rows).toEqual([
+      { id: 'fun1', n: 10 },
+      { id: 'fun2', n: 15 },
+      { id: 'fun3', n: 15 },
+      { id: 'fun4', n: 10 },
+      { id: 'powerlifting', n: 0 },
+    ]);
+  });
+
+  it('依序排放：預設排最後，可插入指定順位、調整順序；超過人數的順位會接在最後，不留空位', async () => {
+    await place(U.f, 'fun3', '戊一男1');
+    await place(U.f, 'fun3', '戊一男3', 9);
+    await place(U.f, 'fun3', '戊一女1');
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一男3', '戊一女1']);
+    await place(U.f, 'fun3', '戊一男4', 2);
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一男4', '戊一男3', '戊一女1']);
+    // 往前、往後移動都是「移到第 N 位」
+    await place(U.f, 'fun3', '戊一女1', 1);
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一女1', '戊一男1', '戊一男4', '戊一男3']);
+    await place(U.f, 'fun3', '戊一女1', 3);
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一男4', '戊一女1', '戊一男3']);
+    // 移除中間的人後，下一位照樣接在最後
+    await remove(U.f, 'fun3', '戊一男4');
+    await place(U.f, 'fun3', '戊一男4');
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一女1', '戊一男3', '戊一男4']);
+    // 各隊的候補互不影響
+    await place(U.g, 'fun3', '戊二男1');
+    expect(await listOf('fun3', team.w2)).toEqual(['戊二男1']);
+  });
+
+  it('不可超過候補上限；上限調低後仍可調整既有候補的順序；上限 0 或健力不開放候補', async () => {
+    await as(U.admin, `update events set max_reserve = 4 where id = 'fun3'`);
+    await expect(place(U.f, 'fun3', '戊一女2')).rejects.toThrow('候補最多 4 人');
+    await as(U.admin, `update events set max_reserve = 2 where id = 'fun3'`);
+    await place(U.f, 'fun3', '戊一男4', 1);
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男4', '戊一男1', '戊一女1', '戊一男3']);
+    await as(U.admin, `update events set max_reserve = 0 where id = 'fun3'`);
+    await expect(place(U.f, 'fun3', '戊一女2')).rejects.toThrow('不開放候補');
+    await as(U.admin, `update events set max_reserve = 15 where id = 'fun3'`);
+    await expect(place(U.f, 'powerlifting', '戊一女2')).rejects.toThrow('改以公司為單位');
+    await expect(as(U.admin, `update events set max_reserve = -1 where id = 'fun3'`)).rejects.toThrow('max_reserve');
+  });
+
+  it('同一項目只能是正式或候補：排進另一邊會自動移出', async () => {
+    await join1(U.f, 'fun3', '戊一男4');
+    expect(await isRegular('fun3', '戊一男4')).toBe(true);
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一女1', '戊一男3']);
+    await place(U.f, 'fun3', '戊一男4', 2);
+    expect(await isRegular('fun3', '戊一男4')).toBe(false);
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一男4', '戊一女1', '戊一男3']);
+  });
+
+  it('候補不計入每人項目數；已達上限的人不能遞補為正式，且候補順位保留', async () => {
+    // 戊一男2 已正式報名 fun1、fun2（測試設定為每人 2 項）
+    await place(U.f, 'fun3', '戊一男2');
+    await expect(join1(U.f, 'fun3', '戊一男2')).rejects.toThrow('每人最多');
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一男4', '戊一女1', '戊一男3', '戊一男2']);
+  });
+
+  it('只有該隊窗口與管理員能安排；委外廠商唯讀；不可繞過 place_reserve 直接寫入', async () => {
+    await expect(place(U.g, 'fun3', '戊一女2')).rejects.toThrow('無權限');
+    await expect(place(U.v1, 'fun3', '戊一女2')).rejects.toThrow('無權限');
+    expect(await listOf('fun3', team.w1, U.g)).toEqual([]);
+    expect(await listOf('fun3', team.w1, U.v1)).toHaveLength(5);
+    expect((await as(U.g, `delete from event_reserves where event_id = 'fun3'`)).affectedRows).toBe(1); // 只刪得到戊二隊的
+    expect((await as(U.v1, 'delete from event_reserves')).affectedRows).toBe(0);
+    const id = await memberId('戊一女2');
+    await expect(as(U.f, `insert into event_reserves values ('fun3', $1, 1)`, [id])).rejects.toThrow('permission denied');
+    await expect(as(U.f, 'update event_reserves set sort_order = 1')).rejects.toThrow('permission denied');
+    await expect(asAnon('select * from event_reserves')).rejects.toThrow('permission denied');
+    await expect(asAnon(`select place_reserve('fun3', $1)`, [id])).rejects.toThrow('permission denied');
+  });
+
+  it('截止後窗口不可調整候補，管理員可以；刪除隊員時一併移出候補', async () => {
+    await as(U.admin, 'update settings set registration_open = false where id = 1');
+    await expect(place(U.f, 'fun3', '戊一女2')).rejects.toThrow('截止');
+    await expect(remove(U.f, 'fun3', '戊一男1')).rejects.toThrow('截止');
+    await place(U.admin, 'fun3', '戊一女2', 1);
+    await as(U.admin, 'update settings set registration_open = true where id = 1');
+    await db.query(`delete from org_squad_members where member_id = $1`, [await memberId('戊一女2')]);
+    await as(U.f, 'delete from members where id = $1', [await memberId('戊一女2')]);
+    expect(await listOf('fun3', team.w1)).toEqual(['戊一男1', '戊一男4', '戊一女1', '戊一男3', '戊一男2']);
+  });
+});

@@ -4,6 +4,7 @@ import {
   SHIRT_SIZES,
   type Diet,
   type EventEntry,
+  type EventReserve,
   type Gender,
   type GuidePage,
   type Member,
@@ -43,7 +44,7 @@ export interface DemoContact {
 }
 
 export interface DemoDb {
-  version: 11;
+  version: 12;
   settings: Settings;
   organizations: Organization[];
   teams: Team[];
@@ -53,6 +54,8 @@ export interface DemoDb {
   members: Member[];
   events: SportEvent[];
   entries: EventEntry[];
+  /** 項目候補（對應 event_reserves） */
+  reserves: EventReserve[];
   /** 公司組隊（健力），對應 org_squads + org_squad_members */
   squads: OrgSquad[];
   /** 委外廠商與其帳號 */
@@ -68,11 +71,11 @@ export interface DemoDb {
 
 /** 與 supabase/migrations 初始資料相同，修改時需同步 */
 export const DEMO_EVENTS: SportEvent[] = [
-  { id: 'fun1', name: '同心鼓顛球', category: 'fun', description: '全隊拉繩控制同心鼓，合力讓球在鼓面上連續彈跳。', min_per_team: 10, max_per_team: 10, min_female: 0, sort_order: 1, rules: '', video_url: '' },
-  { id: 'fun2', name: '四關障礙接力', category: 'fun', description: '隊員分棒接力，依序完成四個障礙關卡。', min_per_team: 10, max_per_team: 10, min_female: 0, sort_order: 2, rules: '', video_url: '' },
-  { id: 'fun3', name: '嗨ROX競賽', category: 'fun', description: '結合跑步與多項體能關卡的團隊挑戰。', min_per_team: 10, max_per_team: 10, min_female: 0, sort_order: 3, rules: '', video_url: '' },
-  { id: 'fun4', name: '毛毛蟲大隊接力', category: 'fun', description: '隊員組成毛毛蟲隊形同步前進，完成大隊接力。', min_per_team: 10, max_per_team: 10, min_female: 0, sort_order: 4, rules: '', video_url: '' },
-  { id: 'powerlifting', name: '健力比賽', category: 'powerlifting', description: '深蹲、臥推、硬舉三項，每隊 10 人參賽。', min_per_team: 10, max_per_team: 10, min_female: 4, sort_order: 5, rules: '', video_url: '' },
+  { id: 'fun1', name: '同心鼓顛球', category: 'fun', description: '全隊拉繩控制同心鼓，合力讓球在鼓面上連續彈跳。', min_per_team: 10, max_per_team: 10, min_female: 0, max_reserve: 10, sort_order: 1, rules: '', video_url: '' },
+  { id: 'fun2', name: '四關障礙接力', category: 'fun', description: '隊員分棒接力，依序完成四個障礙關卡。', min_per_team: 10, max_per_team: 10, min_female: 0, max_reserve: 15, sort_order: 2, rules: '', video_url: '' },
+  { id: 'fun3', name: '嗨ROX競賽', category: 'fun', description: '結合跑步與多項體能關卡的團隊挑戰。', min_per_team: 10, max_per_team: 10, min_female: 0, max_reserve: 15, sort_order: 3, rules: '', video_url: '' },
+  { id: 'fun4', name: '毛毛蟲大隊接力', category: 'fun', description: '隊員組成毛毛蟲隊形同步前進，完成大隊接力。', min_per_team: 10, max_per_team: 10, min_female: 0, max_reserve: 10, sort_order: 4, rules: '', video_url: '' },
+  { id: 'powerlifting', name: '健力比賽', category: 'powerlifting', description: '深蹲、臥推、硬舉三項，每隊 10 人參賽。', min_per_team: 10, max_per_team: 10, min_female: 4, max_reserve: 0, sort_order: 5, rules: '', video_url: '' },
 ];
 
 /** 展示用的範例競賽規則（正式環境由管理員於後台填寫） */
@@ -263,6 +266,12 @@ export function createSeed(): DemoDb {
     }
   });
 
+  // 範例：閃電隊的第一個項目已排 3 位候補
+  const reserves: EventReserve[] = members
+    .filter((m) => m.team_id === 'team-1' && !entries.some((e) => e.event_id === 'fun1' && e.member_id === m.id))
+    .slice(0, 3)
+    .map((m, i) => ({ event_id: 'fun1', member_id: m.id, sort_order: i + 1 }));
+
   // 範例：六角科技已建立一支健力隊伍草稿（跨分隊選人）
   const techMembers = members.filter((m) => m.org_id === 'org-1');
   const squads: OrgSquad[] = [
@@ -280,7 +289,7 @@ export function createSeed(): DemoDb {
   ];
 
   return {
-    version: 11,
+    version: 12,
     settings: {
       event_title: 'Hexagon 運動會',
       event_date: '2027-03-27',
@@ -303,6 +312,7 @@ export function createSeed(): DemoDb {
     members,
     events: DEMO_EVENTS.map((e) => ({ ...e, rules: DEMO_RULES[e.id] ?? '' })),
     entries,
+    reserves,
     squads,
     // 範例：六角科技已填寫地址（樣衣同上）；其他公司尚未填寫
     orgAddresses: [
