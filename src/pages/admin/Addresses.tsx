@@ -13,7 +13,7 @@ const contactLine = (name: string | null | undefined, phone: string | null | und
   [name, phone].filter(Boolean).join(' ') || null;
 
 /**
- * 後台「接駁與樣衣」：各公司填寫的接駁車接送地址與車長、樣衣寄送地址與收件人
+ * 後台「接駁與樣衣」：各公司填寫的接駁車接送地址與車長、樣衣寄送地址與收件人（可多位）
  * 管理員可代填（含截止後）；委外廠商只能檢視與匯出（含完整電話）
  */
 export default function Addresses({ data, onChanged }: { data: AdminData; onChanged: () => void }) {
@@ -56,27 +56,34 @@ export default function Addresses({ data, onChanged }: { data: AdminData; onChan
         '接駁車接送地址',
         '車長姓名',
         '車長電話',
+        '樣衣收件人序號',
         '樣衣寄送地址',
-        '樣衣同上',
+        '同接駁車地址',
         '樣衣收件人姓名',
         '樣衣收件人電話',
         '最後更新',
       ],
     ];
+    // 一位收件人一列；接駁車資料只放在各公司的第一列，加總台數才不會重複計算
     for (const { org, teamNames, address: a } of rows) {
-      out.push([
-        org.name,
-        teamNames,
-        a?.shuttle_bus_count,
-        a?.shuttle_address,
-        a?.shuttle_leader_name,
-        a?.shuttle_leader_phone,
-        sampleAddressOf(a),
-        a?.sample_same ? '是' : '',
-        a?.sample_recipient_name,
-        a?.sample_recipient_phone,
-        formatDateTime(a?.updated_at ?? null),
-      ]);
+      const recipients = a?.sample_recipients.length ? a.sample_recipients : [null];
+      recipients.forEach((r, i) => {
+        const first = i === 0;
+        out.push([
+          org.name,
+          teamNames,
+          first ? a?.shuttle_bus_count : null,
+          first ? a?.shuttle_address : null,
+          first ? a?.shuttle_leader_name : null,
+          first ? a?.shuttle_leader_phone : null,
+          r ? i + 1 : null,
+          a && r ? sampleAddressOf(a, r) : null,
+          r?.same ? '是' : '',
+          r?.name,
+          r?.phone,
+          formatDateTime(a?.updated_at ?? null),
+        ]);
+      });
     }
     downloadCsv(`${filePrefix(settings.event_title)}接駁與樣衣寄送_${dateStamp()}.csv`, out);
   }
@@ -150,11 +157,15 @@ export default function Addresses({ data, onChanged }: { data: AdminData; onChan
                       </div>
                     </td>
                     <td className="address-cell">
-                      {sampleAddressOf(a) ?? empty}
-                      {a?.sample_same && <span className="muted small">（同上）</span>}
-                      <div className="muted small address-contact">
-                        收件人：{contactLine(a?.sample_recipient_name, a?.sample_recipient_phone) ?? '未填'}
-                      </div>
+                      {!a?.sample_recipients.length && empty}
+                      {a?.sample_recipients.map((r, i, all) => (
+                        <div key={i} className="address-recipient">
+                          {all.length > 1 && <b>{i + 1}. </b>}
+                          {sampleAddressOf(a, r) ?? empty}
+                          {r.same && <span className="muted small">（同接駁車）</span>}
+                          <div className="muted small address-contact">收件人：{contactLine(r.name, r.phone) ?? '未填'}</div>
+                        </div>
+                      ))}
                     </td>
                     <td className="nowrap muted small">{formatDateTime(a?.updated_at ?? null) ?? '—'}</td>
                     {!readOnly && (

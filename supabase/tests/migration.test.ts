@@ -125,6 +125,15 @@ beforeAll(async () => {
         insert into team_orgs select t.id, o.id from teams t, organizations o where t.name = '舊隊' and o.name = '舊公司';
       `);
     }
+    if (f.startsWith('20261224000000')) {
+      // 改為多位收件人之前已填寫的公司地址（只有一位收件人）
+      await db.exec(`
+        alter table org_addresses disable trigger user;
+        insert into org_addresses (org_id, sample_address, sample_recipient_name, sample_recipient_phone, updated_at)
+          select id, '舊地址', '舊收件人', '0911111111', '2026-12-01T00:00:00Z' from organizations where name = '舊公司';
+        alter table org_addresses enable trigger user;
+      `);
+    }
   }
   await signUp(U.admin, 'admin@x.tw');
   await db.exec(`update profiles set role = 'super_admin' where email = 'admin@x.tw'`);
@@ -150,6 +159,14 @@ describe('既有資料轉換', () => {
           and column_name in ('team_quota', 'invite_code', 'org_id')`,
     );
     expect(cols.rows).toEqual([]);
+  });
+
+  it('原本的一位樣衣收件人轉為第 1 位，最後更新時間不變', async () => {
+    const row = await db.query<{ l: unknown; same_time: boolean }>(
+      `select a.sample_recipients l, a.updated_at = '2026-12-01T00:00:00Z' same_time
+         from org_addresses a join organizations o on o.id = a.org_id where o.name = '舊公司'`,
+    );
+    expect(row.rows).toEqual([{ l: [{ address: '舊地址', same: false, name: '舊收件人', phone: '0911111111' }], same_time: true }]);
   });
 });
 
@@ -978,10 +995,10 @@ describe('公司地址聯絡人（車長、樣衣收件人）', () => {
       'org_addresses_shuttle_leader_phone_check',
     );
     await expect(setContacts(U.f, '戊', { sample_recipient_phone: '12345' })).rejects.toThrow(
-      'org_addresses_sample_recipient_phone_check',
+      '第 1 位收件人電話',
     );
     await expect(setContacts(U.f, '戊', { sample_recipient_phone: '1'.repeat(31) })).rejects.toThrow(
-      'org_addresses_sample_recipient_phone_check',
+      '第 1 位收件人電話',
     );
     await setContacts(U.f, '戊', { shuttle_leader_phone: '+886 912 345 678', sample_recipient_name: '李收件' });
     expect((await readContacts(U.f, '戊'))[0]).toMatchObject({
@@ -1263,5 +1280,111 @@ describe('健力候補人員', () => {
     await place(U.g, 'b', '戊一男5'); // 原隊刪除後可加入其他隊
     expect(await reserves('b')).toEqual(['戊一男5']);
     await as(U.admin, `update events set min_per_team = 10, max_per_team = 10, min_female = 4 where id = 'powerlifting'`);
+  });
+});
+
+describe('樣衣多位收件人', () => {
+  type Recipient = { address?: string | null; same?: boolean; name?: string | null; phone?: string | null };
+  const r = (x: Recipient) => ({ address: null, same: false, name: null, phone: null, ...x });
+  const list = async (user: string, orgName: string) =>
+    (await as<{ l: Recipient[] }>(user, 'select sample_recipients l from org_addresses where org_id = $1', [org[orgName]])).rows[0]?.l;
+  const legacy = async (orgName: string) =>
+    (
+      await db.query(
+        `select sample_address address, sample_same same, sample_recipient_name name, sample_recipient_phone phone
+           from org_addresses where org_id = $1`,
+        [org[orgName]],
+      )
+    ).rows[0];
+  /** 同新版前端：upsert 只送收件人清單，不送舊欄位 */
+  const save = (user: string, orgName: string, l: unknown) =>
+    as(
+      user,
+      `insert into org_addresses (org_id, shuttle_address, sample_recipients) values ($1, '總公司', $2::jsonb)
+       on conflict (org_id) do update set shuttle_address = excluded.shuttle_address, sample_recipients = excluded.sample_recipients`,
+      [org[orgName], JSON.stringify(l)],
+    );
+  /** 同舊版前端：upsert 只送舊欄位 */
+  const saveOld = (user: string, orgName: string, x: Recipient) =>
+    as(
+      user,
+      `insert into org_addresses (org_id, sample_address, sample_same, sample_recipient_name, sample_recipient_phone) values ($1, $2, $3, $4, $5)
+       on conflict (org_id) do update set sample_address = excluded.sample_address, sample_same = excluded.sample_same,
+         sample_recipient_name = excluded.sample_recipient_name, sample_recipient_phone = excluded.sample_recipient_phone`,
+      [org[orgName], x.address ?? null, x.same ?? false, x.name ?? null, x.phone ?? null],
+    );
+
+  beforeAll(async () => {
+    await as(U.admin, 'update settings set registration_open = true where id = 1');
+  });
+
+  it('可填多位，各有地址、姓名、電話；去除空白、略過整位空白的；舊欄位等於第 1 位', async () => {
+    await save(U.f, '戊', [
+      { address: ' 台中廠 ', same: false, name: '甲', phone: ' 0911-111-111 ' },
+      { address: '   ', same: false, name: '', phone: null },
+      { address: '會被清空', same: true, name: '乙', phone: '0922222222', extra: 'x' },
+      { address: '台北辦公室', name: '丙', phone: '(02) 2345-6789 #12' },
+    ]);
+    const expected = [
+      r({ address: '台中廠', name: '甲', phone: '0911-111-111' }),
+      r({ same: true, name: '乙', phone: '0922222222' }),
+      r({ address: '台北辦公室', name: '丙', phone: '(02) 2345-6789 #12' }),
+    ];
+    expect(await list(U.g, '戊')).toEqual(expected);
+    expect(await list(U.v1, '戊')).toEqual(expected);
+    expect(await list(U.h, '戊')).toBeUndefined();
+    expect(await legacy('戊')).toEqual(expected[0]);
+  });
+
+  it('每位一支電話；錯誤訊息指出是第幾位；最多 20 位；格式不對的資料被擋', async () => {
+    await expect(save(U.f, '戊', [{ name: '甲' }, { phone: '0911111111/0922222222' }])).rejects.toThrow('第 2 位收件人電話只能填一支');
+    await expect(save(U.f, '戊', [{ phone: '12345' }])).rejects.toThrow('第 1 位收件人電話');
+    await expect(save(U.f, '戊', [{ phone: '1'.repeat(31) }])).rejects.toThrow('第 1 位收件人電話');
+    await expect(save(U.f, '戊', [{ name: '王'.repeat(51) }])).rejects.toThrow('姓名不可超過 50 字');
+    await expect(save(U.f, '戊', [{ address: 'a'.repeat(201) }])).rejects.toThrow('不可超過 200 字');
+    const many = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `人${i}` }));
+    await expect(save(U.f, '戊', many(21))).rejects.toThrow('最多 20 位');
+    await expect(save(U.f, '戊', { name: '甲' })).rejects.toThrow('格式錯誤');
+    await expect(save(U.f, '戊', ['甲'])).rejects.toThrow('格式錯誤');
+    expect(await list(U.f, '戊')).toHaveLength(3); // 失敗的寫入都沒有留下
+    await save(U.f, '戊', many(20));
+    expect(await list(U.f, '戊')).toHaveLength(20);
+  });
+
+  it('舊版網頁存檔只改到第 1 位，其他收件人保留；第一次填寫也會建立第 1 位', async () => {
+    await save(U.f, '戊', [{ address: '台中廠', name: '甲', phone: '0911111111' }, { address: '台北辦公室', name: '乙', phone: '0922222222' }]);
+    await saveOld(U.f, '戊', { address: '台中新廠', name: '甲二', phone: '0933333333' });
+    expect(await list(U.f, '戊')).toEqual([
+      r({ address: '台中新廠', name: '甲二', phone: '0933333333' }),
+      r({ address: '台北辦公室', name: '乙', phone: '0922222222' }),
+    ]);
+    // 只改其他欄位時，收件人不變
+    await as(U.f, 'update org_addresses set shuttle_bus_count = 2 where org_id = $1', [org['戊']]);
+    expect(await list(U.f, '戊')).toHaveLength(2);
+
+    org['辛'] = (await as<{ id: string }>(U.admin, `insert into organizations (name) values ('辛') returning id`)).rows[0].id;
+    await saveOld(U.admin, '辛', { same: true, name: '丁' });
+    expect(await list(U.admin, '辛')).toEqual([r({ same: true, name: '丁' })]);
+    await save(U.admin, '辛', []);
+    expect(await list(U.admin, '辛')).toEqual([]);
+    expect(await legacy('辛')).toEqual(r({}));
+  });
+
+  it('其他公司窗口與委外廠商不能改；截止後窗口不可修改；檢查函式不對外開放', async () => {
+    await expect(save(U.h, '戊', [{ name: '冒填' }])).rejects.toThrow('row-level security');
+    expect((await as(U.v1, `update org_addresses set sample_recipients = '[]'`)).affectedRows).toBe(0);
+    await as(U.admin, 'update settings set registration_open = false where id = 1');
+    await expect(save(U.f, '戊', [])).rejects.toThrow('報名已截止');
+    await as(U.admin, 'update settings set registration_open = true where id = 1');
+    await expect(as(U.f, `select clean_sample_recipients('[]')`)).rejects.toThrow('permission denied');
+  });
+
+  it('清除個資時，所有收件人的姓名與電話一併清除，地址保留', async () => {
+    await save(U.f, '戊', [{ address: '台中廠', name: '甲', phone: '0911111111' }, { same: true, name: '乙', phone: '0922222222' }, { name: '丙' }]);
+    await as(U.admin, 'select purge_private_data()');
+    expect(await list(U.f, '戊')).toEqual([r({ address: '台中廠' }), r({ same: true })]);
+    expect(await legacy('戊')).toEqual(r({ address: '台中廠' }));
+    const left = await db.query(`select 1 from org_addresses where sample_recipients::text ~ '"(name|phone)": "'`);
+    expect(left.rows).toEqual([]);
   });
 });

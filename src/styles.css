@@ -3514,7 +3514,40 @@ a.chip:hover {
 .input-suffix span {
   color: var(--text-2);
 }
-/* 「樣衣寄送地址」標籤與「同上」勾選框同一列 */
+/* 樣衣收件人：每位一個外框，各有寄送地址、姓名、電話 */
+.recipient-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.recipient {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.02);
+}
+.recipient-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 1.75rem;
+  font-size: 0.9rem;
+}
+.address-recipient + .address-recipient {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--line-2);
+}
+.field-hint-err {
+  color: var(--err);
+}
+/* 「樣衣寄送地址」標籤與「同接駁車接送地址」勾選框同一列 */
 .address-sample-head {
   display: flex;
   align-items: center;

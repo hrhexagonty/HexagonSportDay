@@ -1,7 +1,7 @@
 // 正式環境資料存取：所有權限檢查都交給 Supabase RLS、DB trigger 與 RPC
 import { createClient, type PostgrestError } from '@supabase/supabase-js';
 import { normalizeInviteCode } from '../inviteCode';
-import { cleanAddressInput, validateAddressInput } from '../orgAddress';
+import { cleanAddressInput, dropBlankRecipients, validateAddressInput } from '../orgAddress';
 import type {
   EventEntry,
   EventReserve,
@@ -487,7 +487,7 @@ export function createSupabaseApi(url: string, key: string): DataApi {
       let q = sb
         .from('org_addresses')
         .select(
-          'org_id, shuttle_bus_count, shuttle_address, shuttle_leader_name, shuttle_leader_phone, sample_address, sample_same, sample_recipient_name, sample_recipient_phone, updated_at',
+          'org_id, shuttle_bus_count, shuttle_address, shuttle_leader_name, shuttle_leader_phone, sample_recipients, updated_at',
         );
       if (orgId) q = q.eq('org_id', orgId);
       return run(q) as Promise<OrgAddress[]>;
@@ -499,7 +499,7 @@ export function createSupabaseApi(url: string, key: string): DataApi {
       if (msg) throw new Error(msg);
       // 一家公司一列：沒有就新增、有就更新（更新時間由 DB trigger 設定）
       const rows = await run(
-        sb.from('org_addresses').upsert({ org_id: orgId, ...clean }, { onConflict: 'org_id' }).select('org_id'),
+        sb.from('org_addresses').upsert({ org_id: orgId, ...dropBlankRecipients(clean) }, { onConflict: 'org_id' }).select('org_id'),
       );
       if (!rows?.length) throw new Error('權限不足');
     },

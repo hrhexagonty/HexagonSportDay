@@ -158,10 +158,20 @@ export interface OrgSquad {
   reserve_ids: string[];
 }
 
+/** 樣衣收件人（org_addresses.sample_recipients 的一個元素）；未填的欄位為 null */
+export interface SampleRecipient {
+  /** same = true 時為 null */
+  address: string | null;
+  /** 樣衣寄送地址同接駁車接送地址 */
+  same: boolean;
+  name: string | null;
+  phone: string | null;
+}
+
 /**
  * 公司地址與聯絡人（org_addresses 表，一家公司一列）：該公司任一隊的窗口填寫，管理員可代填，委外廠商唯讀（含完整電話）
- * sample_same = 樣衣寄送地址「同上」（此時 sample_address 為 null，顯示時取接駁車接送地址）
  * 車長、樣衣收件人的姓名與電話屬於個資，清除個資時一併清除
+ * 資料表另有 sample_address 等舊欄位（固定等於第 1 位收件人，供舊版網頁使用），新程式不讀寫
  */
 export interface OrgAddress {
   org_id: string;
@@ -170,10 +180,8 @@ export interface OrgAddress {
   shuttle_address: string | null;
   shuttle_leader_name: string | null;
   shuttle_leader_phone: string | null;
-  sample_address: string | null;
-  sample_same: boolean;
-  sample_recipient_name: string | null;
-  sample_recipient_phone: string | null;
+  /** 樣衣收件人，依填寫順序；空陣列 = 未填 */
+  sample_recipients: SampleRecipient[];
   updated_at: string;
 }
 

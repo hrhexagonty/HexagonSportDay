@@ -4,7 +4,7 @@ import { INVITE_CODE_PATTERN, normalizeInviteCode, randomInviteCode } from '../i
 import { maskPhone, maskPrivate } from '../mask';
 import { MAX_GUIDE_BYTES, byteSize } from '../richText';
 import { cleanMemberInput, validateMemberInput } from '../member';
-import { cleanAddressInput, validateAddressInput } from '../orgAddress';
+import { cleanAddressInput, dropBlankRecipients, validateAddressInput } from '../orgAddress';
 import {
   checkAddEntry,
   checkAddMembers,
@@ -22,14 +22,14 @@ import type { Member, MemberInput, Team } from '../types';
 import { createSeed, type DemoDb } from './demoSeed';
 import type { DataApi, InviteInfo } from './types';
 
-const STORAGE_KEY = 'hexagon-sportday-demo-v13';
+const STORAGE_KEY = 'hexagon-sportday-demo-v14';
 
 function load(): DemoDb {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DemoDb;
-      if (parsed.version === 13) return parsed;
+      if (parsed.version === 14) return parsed;
     }
   } catch {
     // localStorage 不可用或資料損毀時改用初始資料
@@ -565,8 +565,9 @@ export function createDemoApi(): DataApi {
       db.orgAddresses.forEach((a) => {
         a.shuttle_leader_name = null;
         a.shuttle_leader_phone = null;
-        a.sample_recipient_name = null;
-        a.sample_recipient_phone = null;
+        a.sample_recipients = a.sample_recipients
+          .map((r) => ({ ...r, name: null, phone: null }))
+          .filter((r) => r.same || r.address);
       });
       commit();
       return n;
@@ -702,7 +703,7 @@ export function createDemoApi(): DataApi {
       const clean = cleanAddressInput(input);
       const msg = validateAddressInput(clean);
       if (msg) fail(msg);
-      const next = { org_id: orgId, ...clean, updated_at: new Date().toISOString() };
+      const next = { org_id: orgId, ...dropBlankRecipients(clean), updated_at: new Date().toISOString() };
       db.orgAddresses = [...db.orgAddresses.filter((a) => a.org_id !== orgId), next];
       commit();
     },

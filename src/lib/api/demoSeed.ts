@@ -44,7 +44,7 @@ export interface DemoContact {
 }
 
 export interface DemoDb {
-  version: 13;
+  version: 14;
   settings: Settings;
   organizations: Organization[];
   teams: Team[];
@@ -290,7 +290,7 @@ export function createSeed(): DemoDb {
   ];
 
   return {
-    version: 13,
+    version: 14,
     settings: {
       event_title: 'Hexagon 運動會',
       event_date: '2027-03-27',
@@ -315,7 +315,7 @@ export function createSeed(): DemoDb {
     entries,
     reserves,
     squads,
-    // 範例：六角科技已填寫地址（樣衣同上）；其他公司尚未填寫
+    // 範例：六角科技已填寫地址與兩位樣衣收件人；其他公司尚未填寫
     orgAddresses: [
       {
         org_id: 'org-1',
@@ -323,10 +323,10 @@ export function createSeed(): DemoDb {
         shuttle_address: '（範例）台北市內湖區瑞光路 100 號 1 樓大廳',
         shuttle_leader_name: '（範例）陳車長',
         shuttle_leader_phone: '0912-000-111',
-        sample_address: null,
-        sample_same: true,
-        sample_recipient_name: '（範例）林收件',
-        sample_recipient_phone: '02-2700-0000 #123',
+        sample_recipients: [
+          { address: null, same: true, name: '（範例）林收件', phone: '02-2700-0000 #123' },
+          { address: '（範例）台中市西屯區工業區一路 1 號', same: false, name: '（範例）張收件', phone: '0912-000-222' },
+        ],
         updated_at: '2026-11-20T03:00:00.000Z',
       },
     ],
